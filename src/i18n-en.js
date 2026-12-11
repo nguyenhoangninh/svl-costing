@@ -3023,6 +3023,11 @@ export const SRC_EXACT = {
 "Vật tư giá trị 0 (PC-M & WIP = 0 VND) – chia theo SL, ghi sổ 0 VND": "Zero-value materials (PC-M & WIP = 0 VND) – split by qty, posted 0 VND",
 "Phân bổ đang theo giá trị tiêu hao, nên vật tư có PC-M Total Cost = 0 không có tỷ lệ để chia. Nếu là hàng FOC (không có chi phí), bấm “Xác nhận hàng FOC” – STEP 3B chia điều chỉnh WIP của riêng mã đó theo SL tiêu hao, các vật tư khác vẫn theo giá trị. Nếu không phải FOC, sửa giá xuất trên FAST rồi import lại PC-M.": "Allocation is by consumed value, so a material with PC-M Total Cost = 0 has no share to split by. If it is an FOC item (no cost), click “Confirm FOC item” – STEP 3B splits the WIP adjustment of that code only by consumed qty; other materials stay by value. If it is not FOC, fix the issue price in FAST and re-import PC-M.",
 "Xác nhận hàng FOC": "Confirm FOC item",
+"{#} vật tư BLOCK – không có cơ sở phân bổ / chưa hợp lệ.": "{#} BLOCK materials – no allocation basis / not valid.",
+"Vật tư BLOCK không thể APPROVE; chọn": "BLOCK materials cannot be APPROVED; choose",
+"(không điều chỉnh – không ghi sổ, WIP âm giữ nguyên) rồi 2 · APPLY & SYNC, hoặc sửa nguyên nhân rồi BUILD lại.": "(no adjustment – nothing booked, negative WIP stays) then 2 · APPLY & SYNC, or fix the cause and BUILD again.",
+"Đã HOLD ({#}):": "On HOLD ({#}):",
+"Chưa HOLD ({#}):": "Not on HOLD ({#}):",
 "Đã xác nhận – BUILD lại": "Confirmed – BUILD again",
 "Bỏ xác nhận": "Remove confirmation",
 "Dòng PC-M": "PC-M lines",
@@ -3059,6 +3064,7 @@ export const SRC_EXACT = {
 "Xác nhận fallback >5%": "Confirm fallback >5%",
 "Xóa xác nhận": "Clear confirmation",
 "Xử lý BLOCK trong CONTROL": "Clear BLOCKs in CONTROL",
+"Xử lý BLOCK trong CONTROL (sửa nguyên nhân rồi BUILD lại, hoặc HOLD – không điều chỉnh)": "Clear BLOCKs in CONTROL (fix the cause and BUILD again, or HOLD – no adjustment)",
 "Xử lý các checkpoint STEP 3A, chạy lại STEP 3": "Clear the STEP 3A checkpoints, re-run STEP 3",
 "Xử lý dòng trả lại": "Return line handling",
 "Xử lý rework đã đổi (hoàn thành / trả về kho / ra chi phí)": "Rework handling changed (completed / returned to stock / expensed)",
@@ -3996,6 +4002,18 @@ export const SRC_WILD = [
 [
 "ACTUAL_USAGE đang chọn AMOUNT nhưng {*} vật tư có PC-M Total Cost tổng ≤ 0 (SL > 0): {*}. Không tự fallback sang QTY. Nếu là hàng FOC (không có chi phí), bấm “Xác nhận hàng FOC” cho từng mã ở màn hình STEP 3B; nếu không, sửa giá trên FAST rồi import lại PC-M.",
 "ACTUAL_USAGE is set to AMOUNT but {*} materials have total PC-M Total Cost ≤ 0 (qty > 0): {*}. No automatic fallback to QTY. If it is an FOC item (no cost), click “Confirm FOC item” for each code on the STEP 3B screen; otherwise fix the price in FAST and re-import PC-M."
+],
+[
+"Vật tư BLOCK chỉ được HOLD (không điều chỉnh): {*} dòng BLOCK đang REVIEW ({*}). Đổi sang HOLD hoặc để trống.",
+"BLOCK materials can only be put on HOLD (no adjustment): {*} BLOCK rows are on REVIEW ({*}). Change to HOLD or leave blank."
+],
+[
+"STEP 3B còn {*} vật tư CONTROL BLOCK chưa HOLD ({*}). Sửa nguyên nhân rồi BUILD lại, hoặc chọn HOLD (không điều chỉnh) rồi 2 - APPLY & SYNC.",
+"STEP 3B has {*} CONTROL BLOCK materials not on HOLD ({*}). Fix the cause and BUILD again, or choose HOLD (no adjustment) then 2 - APPLY & SYNC."
+],
+[
+"STEP 3B đã đóng kỳ, không điều chỉnh WIP. Cảnh báo: {*} vật tư BLOCK được HOLD (không ghi sổ) – WIP âm của các mã này giữ nguyên.",
+"STEP 3B closed with no WIP adjustment. Warning: {*} BLOCK materials put on HOLD (nothing booked) – their negative WIP stays."
 ],
 [
 "· {*} hàng FOC đã xác nhận chia theo SL: {*}.",

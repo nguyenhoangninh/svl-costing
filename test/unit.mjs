@@ -560,6 +560,13 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
   const S = (rows, input = []) => ({ d: { step3: mk(rows), wipadj: { input } } });
   eq('STEP 4 gate: rounding residue is not negative WIP (same rule as BUILD)', threeBBlock(S([okRow, tiny]), null), '');
   eq('STEP 4 gate: real negative WIP blocks until taken into 3B', /1 vật tư WIP âm/.test(threeBBlock(S([okRow, negRow]), null)), true);
+  // v1.15.1: a BLOCK material on HOLD turns the BLOCK checkpoints into REVIEW - HOLD (warning), not BLOCK
+  const blkCtl = (dec) => ({ builtAt: '2026-10-12T17:00:00Z', appliedAt: '2026-10-12T17:05:00Z', rows: [{ code: 'RM3', status: 'BLOCK - DETAIL', decision: dec, method: 'ERP_AMOUNT', share: 0 }] });
+  const blkDet = [{ code: 'RM3', status: 'BLOCK - NO ALLOCATION BASIS' }];
+  const ch = step3bControls({ period: P9, input: [{ code: 'RM3' }], inputD: [{ key: 'RM3', check: 'PASS' }], engine: { period: P9 }, detail: blkDet, step3: mk([okRow, negRow]), wf, control: blkCtl('HOLD') });
+  eq('3B v1.15.1: held BLOCK → checkpoints 06/07/08 REVIEW - HOLD, result not BLOCK', [['06', '07', '08'].map((n) => ch.rows.find((r) => r.no === n).status).join(','), ch.status === 'BLOCK'], ['REVIEW - HOLD,REVIEW - HOLD,REVIEW - HOLD', false]);
+  const cn = step3bControls({ period: P9, input: [{ code: 'RM3' }], inputD: [{ key: 'RM3', check: 'PASS' }], engine: { period: P9 }, detail: blkDet, step3: mk([okRow, negRow]), wf, control: blkCtl('REVIEW') });
+  eq('3B v1.15.1: BLOCK not held stays BLOCK', cn.rows.find((r) => r.no === '07').status, 'BLOCK');
 }
 
 // ---- v1.14.18 STEP 3B ACTUAL_USAGE AMOUNT: every material with PC-M Total Cost ≤ 0 is reported in one error (no stop at the first)
@@ -621,8 +628,12 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
   eq('3B HOLD ALL without reason prompts reason', applyControl(r.control, step3, '').mode, 'NEED_REASON');
   const applied = applyControl(r.control, step3, 'Không điều chỉnh WIP âm trong kỳ; chờ xác minh');
   eq('3B HOLD ALL + reason closes without posting any adjustments', [applied.mode, applied.nHold, r.control.noAdj !== null, r.control.rows.every((x) => x.postCheck === 'NOT POSTED' && x.decision === 'HOLD')], ['NO_ADJ', 1, true, true]);
-  const bad = { rows: [{ ...r.control.rows[0], status: 'BLOCK - DETAIL', decision: 'HOLD' }] };
-  eq('3B HOLD must not bypass a real BLOCK', applyControl(bad, step3, 'reason').mode, 'STOPPED');
+  const bad = { rows: [{ ...r.control.rows[0], status: 'BLOCK - DETAIL', decision: 'HOLD', note: '' }] };
+  // v1.15.1: HOLD books nothing, so a BLOCK material may be held (warning); REVIEW / APPROVE on a BLOCK row still stop
+  const heldRes = applyControl(bad, step3, 'Không phân bổ WIP âm hệ S kỳ này');
+  eq('3B v1.15.1: HOLD on a BLOCK row closes NO ADJ with a warning count', [heldRes.mode, heldRes.nBlockHeld, bad.rows[0].postCheck, /NO ADJ \(BLOCK - DETAIL\)/.test(bad.rows[0].note)], ['NO_ADJ', 1, 'NOT POSTED', true]);
+  eq('3B v1.15.1: REVIEW on a BLOCK row still stops NO ADJ', applyControl({ rows: [{ ...r.control.rows[0], status: 'BLOCK - DETAIL', decision: 'REVIEW' }] }, step3, 'reason').mode, 'STOPPED');
+  eq('3B v1.15.1: APPROVE on a BLOCK row still stops APPLY', applyControl({ rows: [{ ...r.control.rows[0], status: 'BLOCK - DETAIL', decision: 'APPROVE' }] }, step3, '').mode, 'STOPPED');
 }
 
 // ---- v1.14.34 Wave 1 (audit ENH-01/02/03): approval bound to the PC allocation; Step 4 freshness key; one STEP 3B gate
@@ -661,7 +672,9 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
 
   const okCtl = (over = {}) => ({ builtAt: '2026-10-14T10:00:00Z', appliedAt: '2026-10-14T10:05:00Z', noAdj: null, rows: [{ code: 'A', status: 'PASS', decision: 'APPROVE', appliedDecision: 'APPROVE', gate: 'READY TO POST' }], ...over });
   eq('ENH-03 gate: applied, all PASS → no reason to stop', B3.step3BGateReason(okCtl()), '');
-  eq('ENH-03 gate: a BLOCK row held is still BLOCK', /HOLD không gỡ được BLOCK/.test(B3.step3BGateReason(okCtl({ rows: [{ code: 'B', status: 'BLOCK - DETAIL', decision: 'HOLD', appliedDecision: 'HOLD', gate: 'BLOCK - DETAIL' }] }))), true);
+  eq('v1.15.1 gate: a BLOCK row on HOLD (applied) passes – nothing is booked', B3.step3BGateReason(okCtl({ rows: [{ code: 'B', status: 'BLOCK - DETAIL', decision: 'HOLD', appliedDecision: 'HOLD', gate: 'BLOCK - DETAIL' }] })), '');
+  eq('v1.15.1 gate: a BLOCK row on REVIEW still stops', /BLOCK chưa HOLD/.test(B3.step3BGateReason(okCtl({ rows: [{ code: 'B', status: 'BLOCK - DETAIL', decision: 'REVIEW', appliedDecision: 'REVIEW', gate: 'BLOCK - DETAIL' }] }))), true);
+  eq('v1.15.1 gate: a BLOCK row without decision still stops', /BLOCK chưa HOLD/.test(B3.step3BGateReason(okCtl({ rows: [{ code: 'B', status: 'BLOCK - DETAIL', decision: '', gate: 'BLOCK - DETAIL' }] }))), true);
   eq('ENH-03 gate: HOLD everything but no APPLY after BUILD → blocked', /chưa APPLY/.test(B3.step3BGateReason(okCtl({ appliedAt: '2026-10-14T09:00:00Z', rows: [{ code: 'A', status: 'PASS', decision: 'HOLD', gate: 'HOLD' }] }))), true);
   eq('ENH-03 gate: decision changed after APPLY → blocked', /đổi quyết định sau lần APPLY/.test(B3.step3BGateReason(okCtl({ rows: [{ code: 'A', status: 'PASS', decision: 'HOLD', appliedDecision: 'APPROVE', gate: 'HOLD' }] }))), true);
   eq('ENH-03 gate: no-adjustment reason shorter than 5 characters → blocked', /tối thiểu 5/.test(B3.step3BGateReason(okCtl({ noAdj: { reason: 'abc' } }))), true);
@@ -674,7 +687,8 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
   eq('ENH-03: switching APPROVE → HOLD after APPLY is caught by the gate', /đổi quyết định sau lần APPLY/.test(B3.step3BGateReason(ctl0)), true);
 
   const mkS = (control) => ({ d: { step3: { period, runAt: '2026-08-31T00:30:00Z', rows: [] }, wipadj: { input: [{ code }], control } } });
-  eq('ENH-03 STEP 4 gate: CONTROL BLOCK cannot be bypassed by HOLD', /HOLD không gỡ được BLOCK/.test(PH.threeBBlock(mkS({ builtAt: '2026-08-31T01:00:00Z', appliedAt: '2026-08-31T02:00:00Z', rows: [{ code, status: 'BLOCK - DETAIL', decision: 'HOLD', appliedDecision: 'HOLD', gate: 'BLOCK - DETAIL' }] }), null)), true);
+  eq('v1.15.1 STEP 4 gate: CONTROL BLOCK held (applied) → open', PH.threeBBlock(mkS({ builtAt: '2026-08-31T01:00:00Z', appliedAt: '2026-08-31T02:00:00Z', noAdj: { reason: 'Không phân bổ hệ S' }, rows: [{ code, status: 'BLOCK - DETAIL', decision: 'HOLD', appliedDecision: 'HOLD', gate: 'BLOCK - DETAIL' }] }), null), '');
+  eq('v1.15.1 STEP 4 gate: CONTROL BLOCK not held → stopped', /BLOCK chưa HOLD/.test(PH.threeBBlock(mkS({ builtAt: '2026-08-31T01:00:00Z', appliedAt: '2026-08-31T02:00:00Z', rows: [{ code, status: 'BLOCK - DETAIL', decision: 'REVIEW', appliedDecision: 'REVIEW', gate: 'BLOCK - DETAIL' }] }), null)), true);
   eq('ENH-03 STEP 4 gate: applied PASS control → open', PH.threeBBlock(mkS({ builtAt: '2026-08-31T01:00:00Z', appliedAt: '2026-08-31T02:00:00Z', noAdj: null, rows: [{ code, status: 'PASS', decision: 'HOLD', appliedDecision: 'HOLD', gate: 'HOLD' }] }), null), '');
 }
 
