@@ -3021,6 +3021,15 @@ export const SRC_EXACT = {
 "Vật tư WIP âm (CHECK NEGATIVE) ở STEP 3A": "Negative-WIP materials (CHECK NEGATIVE) in STEP 3A",
 "Vật tư của lô so với định mức các lô khác": "Lot materials vs the norm of other lots",
 "Vật tư giá trị 0 (PC-M & WIP = 0 VND) – chia theo SL, ghi sổ 0 VND": "Zero-value materials (PC-M & WIP = 0 VND) – split by qty, posted 0 VND",
+"Phân bổ đang theo giá trị tiêu hao, nên vật tư có PC-M Total Cost = 0 không có tỷ lệ để chia. Nếu là hàng FOC (không có chi phí), bấm “Xác nhận hàng FOC” – STEP 3B chia điều chỉnh WIP của riêng mã đó theo SL tiêu hao, các vật tư khác vẫn theo giá trị. Nếu không phải FOC, sửa giá xuất trên FAST rồi import lại PC-M.": "Allocation is by consumed value, so a material with PC-M Total Cost = 0 has no share to split by. If it is an FOC item (no cost), click “Confirm FOC item” – STEP 3B splits the WIP adjustment of that code only by consumed qty; other materials stay by value. If it is not FOC, fix the issue price in FAST and re-import PC-M.",
+"Xác nhận hàng FOC": "Confirm FOC item",
+"Đã xác nhận – BUILD lại": "Confirmed – BUILD again",
+"Bỏ xác nhận": "Remove confirmation",
+"Dòng PC-M": "PC-M lines",
+"Điều chỉnh WIP (VND)": "WIP adjustment (VND)",
+"Người · lúc": "By · at",
+"Hàng FOC nhưng điều chỉnh WIP khác 0 – kiểm tra nguồn giá trị (MI-M / Stock Out / tồn đầu)": "FOC item but WIP adjustment ≠ 0 – check the value source (MI-M / Stock Out / opening)",
+"Hàng FOC – PC-M Total Cost = 0 (đã xác nhận): chia theo SL tiêu hao": "FOC item – PC-M Total Cost = 0 (confirmed): split by consumed qty",
 "Vật tư số âm hoặc sai kiểu dữ liệu · đơn giá xuất NVL bất thường (MI-M trong kỳ)": "Negative or wrong-type materials · abnormal material issue price (MI-M in the period)",
 "Vật tư × lô": "Materials × lots",
 "Vật tư đã xuất kho nhưng chưa vào lô hoàn thành nào: phần này nằm trong WIP cuối kỳ (STEP 3).": "Materials issued but not yet in any completed lot: this part sits in closing WIP (STEP 3).",
@@ -3983,6 +3992,34 @@ export const SRC_WILD = [
 [
 "ACTUAL_USAGE đang chọn AMOUNT nhưng {*} vật tư có PC-M Total Cost tổng ≤ 0 (SL > 0): {*}. Không tự fallback sang QTY. Sửa PC-M trên ERP rồi import lại, hoặc chọn QTY như một ngoại lệ legacy có chủ ý.",
 "ACTUAL_USAGE is set to AMOUNT but {*} materials have total PC-M Total Cost ≤ 0 (qty > 0): {*}. No automatic fallback to QTY. Fix PC-M in ERP and re-import, or deliberately choose QTY as a legacy exception."
+],
+[
+"ACTUAL_USAGE đang chọn AMOUNT nhưng {*} vật tư có PC-M Total Cost tổng ≤ 0 (SL > 0): {*}. Không tự fallback sang QTY. Nếu là hàng FOC (không có chi phí), bấm “Xác nhận hàng FOC” cho từng mã ở màn hình STEP 3B; nếu không, sửa giá trên FAST rồi import lại PC-M.",
+"ACTUAL_USAGE is set to AMOUNT but {*} materials have total PC-M Total Cost ≤ 0 (qty > 0): {*}. No automatic fallback to QTY. If it is an FOC item (no cost), click “Confirm FOC item” for each code on the STEP 3B screen; otherwise fix the price in FAST and re-import PC-M."
+],
+[
+"· {*} hàng FOC đã xác nhận chia theo SL: {*}.",
+"· {*} confirmed FOC items split by qty: {*}."
+],
+[
+"BUILD dừng: {*} vật tư có tiêu hao trên PC-M nhưng Total Cost = 0",
+"BUILD stopped: {*} materials consumed on PC-M but Total Cost = 0"
+],
+[
+"Hàng FOC đã xác nhận – chia theo SL tiêu hao ({*}):",
+"Confirmed FOC items – split by consumed qty ({*}):"
+],
+[
+"Đã xác nhận {*} là hàng FOC. Bấm 1 · BUILD / REFRESH để chạy lại.",
+"{*} confirmed as an FOC item. Click 1 · BUILD / REFRESH to run again."
+],
+[
+"Đã bỏ xác nhận FOC cho {*}. Chạy lại BUILD.",
+"FOC confirmation removed for {*}. Run BUILD again."
+],
+[
+"Bỏ xác nhận hàng FOC cho {*}? BUILD lần sau sẽ lại dừng nếu PC-M Total Cost của mã này vẫn = 0.",
+"Remove the FOC confirmation for {*}? The next BUILD stops again if this code's PC-M Total Cost is still 0."
 ],
 [
 "Không thể đóng STEP 3B với HOLD / NO ADJ: còn {*} vật tư CONTROL chưa PASS ({*}). Sửa DETAIL / BUILD rồi mới quyết định.",

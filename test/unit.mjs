@@ -585,6 +585,16 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
   eq('3B zero-value: listed for the control, OK material still by amount', [ez.zeroValue.map((x) => x.key), ez.rows.filter((r) => r.key === 'OK').map((r) => r.share)], [['Z1', 'Z2'], [0.4, 0.6]]);
   let errM = null; try { rebuildEngine([{ key: 'Z1', erp: 'T', desc: 'z1', basisAmt: 0, erpAmt: 0 }, { key: 'Z2', erp: 'T', desc: 'z2', basisAmt: -250000 }], s2, dsx, P2, 'AMOUNT'); } catch (e) { errM = e; }
   eq('3B zero-value: a zero-cost material that still carries WIP money stays BLOCKED', errM && errM.blocked.map((b) => b.key), ['Z2']);
+  // v1.15.0 FOC: the owner confirms Z1 / Z2 as FOC → each split by its own PC-M quantity, OK stays on the amount basis
+  eq('3B FOC: blocked entry carries the WIP amount for the confirmation', err.blocked.map((b) => b.wipAmt), [50, 30]);
+  let errF = null; try { rebuildEngine(inp, s2, dsx, P2, 'AMOUNT', { Z1: { note: 'FOC' } }); } catch (e) { errF = e; }
+  eq('3B FOC: only the confirmed material is lifted, the other still blocks', errF && errF.blocked.map((b) => b.key), ['Z2']);
+  const ef = rebuildEngine(inp, s2, dsx, P2, 'AMOUNT', { Z1: { note: 'FOC' }, Z2: { note: 'FOC' } });
+  const f1 = ef.rows.filter((r) => r.key === 'Z1');
+  eq('3B FOC: Z1 split by quantity 1.145 / 2 with the FOC note; OK by amount 40 / 60', [f1.map((r) => Math.round(r.share * 10000) / 10000), f1.every((r) => /Hàng FOC/.test(r.note) && r.type === 'USAGE'), ef.rows.filter((r) => r.key === 'OK').map((r) => r.share), ef.foc.map((x) => [x.key, x.wipAmt])], [[Math.round(1.145 / 3.145 * 10000) / 10000, Math.round(2 / 3.145 * 10000) / 10000], true, [0.4, 0.6], [['Z1', 50], ['Z2', 30]]]);
+  eq('3B FOC: error text points to the FOC confirmation', /Xác nhận hàng FOC/.test(err.message), true);
+  const { buildFingerprint } = await import('../src/engine/step3b.js');
+  eq('3B FOC: confirming FOC changes the BUILD fingerprint (APPLY needs a new BUILD)', buildFingerprint([], { rows: [] }, null, null, 'AMOUNT') !== buildFingerprint([], { rows: [] }, null, null, 'AMOUNT', { Z1: {} }), true);
 }
 
 // ---- STEP 3B AMOUNT: mixed zero-cost PC rows must not BLOCK material-level CONTROL.

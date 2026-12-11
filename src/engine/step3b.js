@@ -154,7 +154,10 @@ export function deriveInput(input, map, step3, period) {
 export const basisOf = (w) => (w && w.basis ? w.basis : w && w.control && w.control.builtAt ? 'QTY' : 'AMOUNT');
 /** v1.14.24: a material is 'zero value' when its WIP adjustment and ERP WIP amount are within this many VND of 0. */
 export const ZERO_VALUE_TOL = 1;
-export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AMOUNT') {
+export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AMOUNT', focQty = null) {
+  // v1.15.0: materials the owner confirmed as FOC (free of charge – PC-M Total Cost = 0 by nature) are split by the
+  // PC-M quantity share, one material at a time, instead of switching the whole build to the QTY basis.
+  const foc = focQty || {};
   if (!step2 || step2.period !== period) throw new Error(`STEP 2 chưa chạy cho kỳ ${period}. Chạy STEP 2 trước.`);
   const inpErp = new Map(), inpDesc = new Map(), inpAmt = new Map(), order = [];
   const absAmt = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.abs(v) : isNumeric(v) && ttxt(v) !== '' ? Math.abs(num(v)) : 0);
@@ -196,7 +199,7 @@ export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AM
   const rows = []; let nUse = 0, nNo = 0;
   const row = (key, erp, pc, prod, pname, qLot, qTot, bLot, bTot, share, note, type) => rows.push({ key, desc: inpDesc.get(key), erp, pc, prod, pname, qLot, qTot, bLot, bTot, share, note, type });
   // Gom TẤT CẢ vật tư lỗi (không dừng ở vật đầu tiên) để người dùng xử lý một lần.
-  const blocked = [], zeroValueMats = [];
+  const blocked = [], zeroValueMats = [], focMats = [];
   for (const key of order) {
     const erp = inpErp.get(key); const d = useD.get(key);
     let totQ = 0, totA = 0; if (d) for (const v of d.values()) { totQ += v[3]; totA += v[4]; }
@@ -204,12 +207,18 @@ export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AM
     // v1.14.24 zero-value material: PC-M Total Cost = 0 on every line AND the WIP adjustment / ERP WIP amount ≈ 0.
     // There is no money to allocate, so the quantity share is used for the 0 VND posting (AMOUNT policy unaffected).
     const zeroValue = basis === 'AMOUNT' && totQ > 0 && !amountValid && !!d && [...d.values()].every((v) => v[4] === 0) && inpAmt.get(key) <= ZERO_VALUE_TOL;
-    if (basis === 'AMOUNT' && totQ > 0 && !amountValid && !zeroValue) {
+    const isFoc = basis === 'AMOUNT' && totQ > 0 && !amountValid && !zeroValue && !!foc[key];
+    if (basis === 'AMOUNT' && totQ > 0 && !amountValid && !zeroValue && !isFoc) {
       let zeroLines = 0; for (const v of d.values()) if (v[4] <= 0) zeroLines++;
-      blocked.push({ key, erp, desc: inpDesc.get(key), qty: totQ, amt: totA, lines: d.size, zeroLines, pcs: [...new Set([...d.values()].map((v) => v[0]))] });
+      blocked.push({ key, erp, desc: inpDesc.get(key), qty: totQ, amt: totA, lines: d.size, zeroLines, wipAmt: inpAmt.get(key), pcs: [...new Set([...d.values()].map((v) => v[0]))] });
       continue;
     }
     if (blocked.length) continue;
+    if (isFoc) {
+      nUse++; focMats.push({ key, erp, desc: inpDesc.get(key), qty: totQ, lines: d.size, wipAmt: inpAmt.get(key) });
+      for (const v of d.values()) row(key, erp, v[0], v[1], v[2], v[3], totQ, 0, 0, v[3] / totQ, 'Hàng FOC – PC-M Total Cost = 0 (đã xác nhận): chia theo SL tiêu hao', 'USAGE');
+      continue;
+    }
     const byAmt = basis === 'AMOUNT' && amountValid;
     if (zeroValue) {
       nUse++; zeroValueMats.push({ key, erp, desc: inpDesc.get(key), qty: totQ, lines: d.size });
@@ -229,12 +238,12 @@ export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AM
   }
   if (blocked.length) {
     const list = blocked.map((b) => `${b.key} (${b.erp}, ${b.zeroLines}/${b.lines} dòng PC-M Total Cost ≤ 0, SL ${Math.round(b.qty * 1000) / 1000})`).join('; ');
-    const err = new Error(`ACTUAL_USAGE đang chọn AMOUNT nhưng ${blocked.length} vật tư có PC-M Total Cost tổng ≤ 0 (SL > 0): ${list}. Không tự fallback sang QTY. Sửa PC-M trên ERP rồi import lại, hoặc chọn QTY như một ngoại lệ legacy có chủ ý.`);
+    const err = new Error(`ACTUAL_USAGE đang chọn AMOUNT nhưng ${blocked.length} vật tư có PC-M Total Cost tổng ≤ 0 (SL > 0): ${list}. Không tự fallback sang QTY. Nếu là hàng FOC (không có chi phí), bấm “Xác nhận hàng FOC” cho từng mã ở màn hình STEP 3B; nếu không, sửa giá trên FAST rồi import lại PC-M.`);
     err.blocked = blocked;
     throw err;
   }
   if (!rows.length) throw new Error('No ENGINE rows could be built.');
-  return { period, rows, nUse, nNo, basis, zeroValue: zeroValueMats, rebuiltAt: nowISO() };
+  return { period, rows, nUse, nNo, basis, zeroValue: zeroValueMats, foc: focMats, rebuiltAt: nowISO() };
 }
 
 /** Engine formula columns (A, B, F, G, H, Q:V, X:AB) from current INPUT and CONTROL. */
@@ -511,10 +520,11 @@ export function postedByLot(engDyn) {
 
 // ======================= build fingerprint (F-04) =======================
 /** Canonical fingerprint of what a BUILD (and the reviewer decisions on it) is based on: INPUT basis / option, ERP overrides, STEP 2/3 runs. */
-export function buildFingerprint(input, erpMap, step2, step3, basis = 'QTY') {
+export function buildFingerprint(input, erpMap, step2, step3, basis = 'QTY', focQty = null) {
   const inp = (input || []).map((r) => [utxt(r.code), num(r.basisQty), num(r.basisAmt), utxt(r.option)].join('~')).sort().join('|');
   const map = ((erpMap && erpMap.rows) || []).filter((r) => ttxt(r.override)).map((r) => utxt(r.code) + '=' + utxt(r.override)).sort().join('|');
-  const str = [inp, map, step2 ? step2.runAt : '', step3 ? step3.runAt : ''].join('#') + (basis === 'AMOUNT' ? '#AMT' : '');
+  const focKeys = Object.keys(focQty || {}).sort().join(',');
+  const str = [inp, map, step2 ? step2.runAt : '', step3 ? step3.runAt : ''].join('#') + (basis === 'AMOUNT' ? '#AMT' : '') + (focKeys ? '#FOC:' + focKeys : '');
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = Math.imul(h2 ^ c, 2246822519) >>> 0; }
   return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
@@ -527,13 +537,13 @@ export function runBuild(state, ctx) {
   const mapRes = refreshErpMap(state.erpMap || { rows: [] }, step3, datasets, period);
   const inputD = deriveInput(state.input, mapRes.map, step3, period);
   const basis = state.basis || 'AMOUNT';
-  const engine = rebuildEngine(inputD, step2, datasets, period, basis);
+  const engine = rebuildEngine(inputD, step2, datasets, period, basis, state.focQty);
   // BUILD clears reviewer columns before the legacy builder runs, then restores the snapshot.
   const engDyn0 = engineDynamic(engine, inputD, null);
   const detail = buildDetail(engDyn0, inputD);
   const control = buildControl(detail, inputD, state.control);
   // 632 rows that were RECORDED but are no longer approved -> keep only RECORDED rows (B2_ClearUnrecorded632)
   const reg632 = (state.reg632 || []).filter((r) => r.record === 'RECORDED');
-  control.fp = buildFingerprint(state.input, mapRes.map, step2, step3, basis); control.basis = basis;
+  control.fp = buildFingerprint(state.input, mapRes.map, step2, step3, basis, state.focQty); control.basis = basis;
   return { erpMap: mapRes.map, engine, detail, control, reg632, mapMsg: mapRes.msg, builtAt: control.builtAt };
 }
