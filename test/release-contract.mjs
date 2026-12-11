@@ -12,7 +12,7 @@ const app = fs.readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 const phase3 = fs.readFileSync(new URL('../src/views/phase3.js', import.meta.url), 'utf8');
 
 const v = pkg.version;
-ok('package version = 1.15.0', v === '1.15.0');
+ok('package version = 1.15.1', v === '1.15.1');
 ok('APP_VERSION matches package version', cfg.includes(`web ${v}`));
 ok('PWA cache version matches package version', sw.includes(`const VERSION = 'v${v}'`));
 ok('README release header matches package version', readme.includes(`v${v} `));
@@ -87,5 +87,7 @@ ok('PC-P lines with the same PC + product are part F (confirm) and STEP 4 merges
 // v1.15.0 STEP 3B: per-material FOC confirmation (PC-M Total Cost = 0) splits that material by qty
 const s3bSrc = fs.readFileSync(new URL('../src/engine/step3b.js', import.meta.url), 'utf8');
 ok('STEP 3B FOC confirmation: engine lifts only confirmed keys, fingerprint includes them, screen offers the button', s3bSrc.includes('focQty = null') && s3bSrc.includes('#FOC:') && fs.readFileSync(new URL('../src/views/phase2.js', import.meta.url), 'utf8').includes('data-act="3b-foc"') && app.includes("case '3b-foc':"));
+// v1.15.1 STEP 3B: a BLOCK material on HOLD books nothing, so BLOCK is a warning (NO ADJ and the gate pass)
+ok('STEP 3B BLOCK + HOLD: NO ADJ allowed, gate lets HOLD rows through, checkpoints REVIEW - HOLD', s3bSrc.includes("utxt(r.status) !== 'PASS' && utxt(r.decision) !== 'HOLD'") && s3bSrc.includes('nBlockHeld') && fs.readFileSync(new URL('../src/engine/controls.js', import.meta.url), 'utf8').includes("'REVIEW - HOLD'"));
 console.log(`\n${total - fail}/${total} v${v} release contracts passed${fail ? `, ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);

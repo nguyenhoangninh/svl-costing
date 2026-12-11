@@ -180,8 +180,13 @@ export function step3bControls(x) {
     const o0 = overall(rows0, '', '');
     return { rows: rows0, okText: o0.okText, status: o0.status, next: 'Không có WIP âm – không cần STEP 3B. Chạy STEP 4', approve: 0, holdRev: 0, noNegative: true };
   }
-  const blocksIn = (inputD || []).filter((r) => String(r.check).startsWith('BLOCK')).length;
   const rowsC = control ? control.rows : [];
+  // v1.15.1: a BLOCK material the reviewer put on HOLD books nothing, so its BLOCK is a warning (REVIEW), not a stop
+  const held = new Set(rowsC.filter((r) => String(r.status).startsWith('BLOCK') && String(r.decision).toUpperCase() === 'HOLD').map((r) => String(r.code)));
+  const sev = (codes) => (codes.some((c) => !held.has(String(c))) ? 'BLOCK' : 'REVIEW - HOLD');
+  const inBlk = (inputD || []).filter((r) => String(r.check).startsWith('BLOCK'));
+  const blocksIn = inBlk.length;
+  const detBlk = (detail || []).filter((d) => String(d.status).startsWith('BLOCK'));
   const passC = rowsC.filter((r) => r.status === 'PASS').length;
   const approve = rowsC.filter((r) => String(r.decision).toUpperCase() === 'APPROVE').length;
   const holdRev = rowsC.filter((r) => ['HOLD', 'REVIEW'].includes(String(r.decision).toUpperCase())).length;
@@ -190,7 +195,8 @@ export function step3bControls(x) {
   const sumAB = rowsC.reduce((a, r) => a + (+r.pcPostAmt || 0), 0);
   const sumABnon632 = rowsC.filter((r) => r.method !== 'DIRECT_632').reduce((a, r) => a + (+r.pcPostAmt || 0), 0);
   const engPosted = (engDyn || []).filter((e) => e.Y === 'Y').reduce((a, e) => a + e.AA, 0);
-  const shareBad = rowsC.filter((r) => r.method !== 'DIRECT_632' && Math.abs((+r.share || 0) - 1) > 0.000001).length;
+  const shareBadRows = rowsC.filter((r) => r.method !== 'DIRECT_632' && Math.abs((+r.share || 0) - 1) > 0.000001);
+  const shareBad = shareBadRows.length;
   const pending632 = (reg632 || []).filter((r) => r.record === 'READY FOR ACCOUNTING' || r.record === 'PENDING RECORD INFO').length;
   const builtAt = control ? control.builtAt : '', appliedAt = control ? control.appliedAt : '';
   const d84 = passC === 0 || approve === passC ? 'PASS' : blankDec > 0 ? 'REVIEW - DECISION MISSING' : approve === 0 ? 'REVIEW - NO ADJ (HOLD)' : 'REVIEW - PARTIAL APPROVE';
@@ -199,12 +205,12 @@ export function step3bControls(x) {
   const rows = [
     cp('01', 'Kỳ INPUT = kỳ báo cáo', period, step3 ? step3.period : '', '', step3 && step3.period === period ? 'PASS' : 'BLOCK', '03_WIP_DIRECT_ADJ_INPUT B2'),
     cp('02', 'Số vật tư trong INPUT', '> 0', inN, '', inN > 0 ? 'PASS' : 'NOT RUN', 'Vật tư WIP âm đưa vào INPUT'),
-    cp('03', 'Dòng INPUT bị BLOCK', 0, blocksIn, blocksIn, blocksIn === 0 ? 'PASS' : 'BLOCK', 'INPUT cột Input Check'),
+    cp('03', 'Dòng INPUT bị BLOCK', 0, blocksIn, blocksIn, blocksIn === 0 ? 'PASS' : sev(inBlk.map((r) => r.key || r.code)), 'INPUT cột Input Check'),
     cp('04', 'Kỳ cơ sở ENGINE', period, engine ? engine.period : '', '', engine && engine.period === period ? 'PASS' : 'RERUN ENGINE', 'Tự dựng lại từ PC-M / PC-P khi BUILD'),
     cp('05', 'Số dòng DETAIL', '> 0', detail ? detail.length : 0, '', detail && detail.length ? 'PASS' : 'RERUN BUILD', 'Chạy 1 BUILD / REFRESH'),
-    cp('06', 'Dòng DETAIL bị BLOCK', 0, (detail || []).filter((d) => String(d.status).startsWith('BLOCK')).length, '', (detail || []).some((d) => String(d.status).startsWith('BLOCK')) ? 'BLOCK' : 'PASS', 'Share = 0 / ERP amount = 0'),
-    cp('07', 'CONTROL PASS = số vật tư INPUT', inN, passC, passC - inN, passC === inN ? 'PASS' : rowsC.some((r) => String(r.status).startsWith('BLOCK')) ? 'BLOCK' : 'REVIEW', 'CONTROL cột Control Status'),
-    cp('08', 'Tỷ lệ phân bổ <> 100% (dòng)', 0, shareBad, shareBad, shareBad === 0 ? 'PASS' : 'BLOCK', 'Share phải bằng 100%'),
+    cp('06', 'Dòng DETAIL bị BLOCK', 0, detBlk.length, '', detBlk.length ? sev(detBlk.map((d) => d.code)) : 'PASS', 'Share = 0 / ERP amount = 0'),
+    cp('07', 'CONTROL PASS = số vật tư INPUT', inN, passC, passC - inN, passC === inN ? 'PASS' : rowsC.some((r) => String(r.status).startsWith('BLOCK')) ? sev(rowsC.filter((r) => String(r.status).startsWith('BLOCK')).map((r) => r.code)) : 'REVIEW', 'CONTROL cột Control Status'),
+    cp('08', 'Tỷ lệ phân bổ <> 100% (dòng)', 0, shareBad, shareBad, shareBad === 0 ? 'PASS' : sev(shareBadRows.map((r) => r.code)), 'Share phải bằng 100%'),
     cp('09', 'Chiều số dư', rowsC.length, balancePass, balancePass - rowsC.length, balancePass === rowsC.length ? 'PASS' : 'REVIEW', 'Điều chỉnh phải làm giảm |WIP ERP|'),
     cp('10', 'Quyết định người duyệt (APPROVE / HOLD)', passC, approve, approve - passC, d84, 'APPROVE = post | HOLD / REVIEW = không điều chỉnh'),
     cp('11', 'Đã APPROVE nhưng chưa APPLY', 0, rowsC.filter((r) => r.gate === 'APPROVED - AWAIT APPLY').length, '', rowsC.some((r) => r.gate === 'APPROVED - AWAIT APPLY') ? 'RERUN APPLY' : 'PASS', 'Chạy 2 APPLY & SYNC'),
@@ -229,9 +235,10 @@ export function step3bControls(x) {
   let next;
   if (s(19) === 'NOT RUN') next = 'Chạy 1 BUILD / REFRESH';
   else if (s(3) !== 'PASS') next = 'Chạy 1 BUILD (tự dựng lại ENGINE)';
-  else if (s(0) !== 'PASS' || s(1) !== 'PASS' || s(2) !== 'PASS') next = 'Sửa INPUT';
+  else if (s(0) !== 'PASS' || s(1) !== 'PASS' || s(2) === 'BLOCK') next = 'Sửa INPUT';
   else if (s(4) !== 'PASS' || s(19) === 'RERUN BUILD') next = 'Chạy 1 BUILD / REFRESH';
-  else if ([5, 6, 7, 8].some((i) => s(i) !== 'PASS')) next = 'Xử lý BLOCK trong CONTROL';
+  else if ([5, 6, 7, 8].some((i) => s(i) === 'BLOCK')) next = 'Xử lý BLOCK trong CONTROL (sửa nguyên nhân rồi BUILD lại, hoặc HOLD – không điều chỉnh)';
+  else if (s(5) !== 'PASS' && s(5) !== 'REVIEW - HOLD') next = 'Chạy 1 BUILD / REFRESH';
   else if (s(9) === 'REVIEW - DECISION MISSING') next = 'Người duyệt: APPROVE / HOLD trong CONTROL';
   else if (s(10) !== 'PASS' || s(11) !== 'PASS' || s(19) === 'RERUN APPLY') next = 'Chạy 2 APPLY & SYNC';
   else if ([12, 13, 14, 15].some((i) => s(i) !== 'PASS')) next = 'Kiểm tra cầu nối posting (13-16)';

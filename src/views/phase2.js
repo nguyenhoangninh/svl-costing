@@ -132,6 +132,17 @@ function focCard(w, edit) {
     </tbody></table></div>` : ''}`;
 }
 
+// v1.15.1: BLOCK materials can only be held (no adjustment – nothing booked); list them as a warning
+function blockHoldNote(w) {
+  const rows = ((w.control && w.control.rows) || []).filter((r) => String(r.status).startsWith('BLOCK'));
+  if (!rows.length) return '';
+  const held = rows.filter((r) => String(r.decision).toUpperCase() === 'HOLD');
+  const list = (xs) => xs.slice(0, 15).map((r) => esc(r.code)).join(', ') + (xs.length > 15 ? ` … (+${xs.length - 15})` : '');
+  const open = rows.filter((r) => String(r.decision).toUpperCase() !== 'HOLD');
+  return `<div class="alert review b3-blockhold"><b>${rows.length} vật tư BLOCK – không có cơ sở phân bổ / chưa hợp lệ.</b> Vật tư BLOCK không thể APPROVE; chọn <b>HOLD</b> (không điều chỉnh – không ghi sổ, WIP âm giữ nguyên) rồi 2 · APPLY &amp; SYNC, hoặc sửa nguyên nhân rồi BUILD lại.
+    ${held.length ? `<br><span>Đã HOLD (${held.length}):</span> <code>${list(held)}</code>` : ''}${open.length ? `<br><span>Chưa HOLD (${open.length}):</span> <code>${list(open)}</code>` : ''}</div>`;
+}
+
 export function view3b(el) {
   const S = A.S; const d = S.d; const D = A.derived().d3b;
   const w = d.wipadj || { input: [] };
@@ -151,6 +162,7 @@ export function view3b(el) {
     </div>
     ${sync.inSync ? '' : `<div class="alert review">INPUT chưa khớp WIP âm hiện tại: thiếu ${sync.added}, thừa ${sync.removed}, basis khác ${sync.basisDiff}. Bấm “Đồng bộ INPUT với WIP âm” (giữ lựa chọn / lý do đã nhập).</div>`}
     ${focCard(w, edit0)}
+    ${blockHoldNote(w)}
     <div class="kpis">${A.kpiN('Vật tư INPUT', (w.input || []).length)}${A.kpiN('ACTUAL_USAGE / không tiêu hao', w.engine ? `${w.engine.nUse} / ${w.engine.nNo}` : '—')}${A.kpiN('Dòng DETAIL', (w.detail || []).length)}${A.kpiN('APPROVE / HOLD+REVIEW', `${c.approve} / ${c.holdRev}`)}${A.kpi('WIP điều chỉnh đã post', D.wf.approvedAdj)}${A.kpi('Closing WIP cuối', D.wf.finalClosing, true)}</div>
     <p class="muted">Việc tiếp theo: <b>${esc(c.next)}</b></p>
     <details ${c.status.startsWith('PASS') ? '' : 'open'}><summary>Checkpoint STEP 3B (${esc(c.okText)})</summary>${A.cpTable(c.rows)}</details>
@@ -279,13 +291,14 @@ export function do3bApply() {
   // v1.14.34 (ENH-02): KHÔNG đồng bộ snapshot Step 4 sau APPLY. Nếu phân bổ 3B đổi (kể cả khi tổng không đổi)
   // thì posted3BKey khác snapshot → Step 4, Step 5 và FG History chuyển OUTDATED và phải chạy lại.
   const D = derive(S).d3b;
-  A.audit(res.mode === 'NO_ADJ' ? 'STEP 3B - CLOSED WITH NO ADJUSTMENT' : 'STEP 3B - APPLY & SYNC', res.mode === 'NO_ADJ' ? `HOLD=${res.nHold}; REVIEW=${res.nReview}; lý do: ${w.control.noAdj.reason}` : `Applied=${res.applied}; DIRECT_632=${res.direct632}; PC adj=${A.fmtNum(D.engPosted)}`);
+  A.audit(res.mode === 'NO_ADJ' ? 'STEP 3B - CLOSED WITH NO ADJUSTMENT' : 'STEP 3B - APPLY & SYNC', res.mode === 'NO_ADJ' ? `HOLD=${res.nHold}; REVIEW=${res.nReview}; BLOCK HOLD=${res.nBlockHeld || 0}; lý do: ${w.control.noAdj.reason}` : `Applied=${res.applied}; DIRECT_632=${res.direct632}; PC adj=${A.fmtNum(D.engPosted)}`);
   A.markDirty('wipadj', 'step4', 'audit');
-  A.toast(res.mode === 'NO_ADJ' ? 'STEP 3B đã đóng kỳ, không điều chỉnh WIP.' : `APPLY xong: ${res.applied} vật tư, điều chỉnh vào PC ${A.fmtNum(D.engPosted)} VND.`, 'pass');
+  A.toast(res.mode === 'NO_ADJ' ? `STEP 3B đã đóng kỳ, không điều chỉnh WIP.${res.nBlockHeld ? ` Cảnh báo: ${res.nBlockHeld} vật tư BLOCK được HOLD (không ghi sổ) – WIP âm của các mã này giữ nguyên.` : ''}` : `APPLY xong: ${res.applied} vật tư, điều chỉnh vào PC ${A.fmtNum(D.engPosted)} VND.`, 'pass');
 }
 export function do3bAll(dec) {
   const w = A.S.d.wipadj; if (!w || !w.control) return;
-  let n = 0; for (const r of w.control.rows) if (r.status === 'PASS') { B.setDecision(r, dec); n++; }
+  // v1.15.1: HOLD (no adjustment) applies to BLOCK rows too; APPROVE only to PASS rows
+  let n = 0; for (const r of w.control.rows) if (r.status === 'PASS' || dec === 'HOLD') { B.setDecision(r, dec); n++; }
   A.audit('3B REVIEWER', `${n} dòng = ${dec}`); A.markDirty('wipadj', 'audit');
 }
 

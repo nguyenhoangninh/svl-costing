@@ -361,7 +361,7 @@ export function buildControl(detail, inputDerived, oldControl) {
 /** Reviewer edit: keep gate text in sync like the sheet does between BUILD and APPLY. */
 export function setDecision(row, decision, note) {
   row.decision = decision; if (note !== undefined) row.note = note;
-  if (row.status !== 'PASS') { row.gate = row.status; return row; }
+  if (row.status !== 'PASS') { row.gate = row.status; row.wipPostQty = row.wipPostAmt = row.pcPostQty = row.pcPostAmt = null; row.postCheck = 'NOT POSTED'; return row; }
   if (row.gate === 'READY TO POST' || row.gate === 'HOLD' || row.gate === 'REVIEW' || row.gate === 'APPROVED - AWAIT APPLY' || row.gate === 'REVIEW REQUIRED') {
     const D = utxt(decision);
     row.gate = D === 'APPROVE' ? 'APPROVED - AWAIT APPLY' : D === 'HOLD' ? 'HOLD' : D === 'REVIEW' ? 'REVIEW' : 'REVIEW REQUIRED';
@@ -390,20 +390,21 @@ export function applyControl(control, step3, reason) {
   const rows = control.rows;
   const nApprove = rows.filter((r) => utxt(r.decision) === 'APPROVE').length;
   if (rows.length && nApprove === 0) {
-    const invalid = rows.filter((r) => utxt(r.status) !== 'PASS');
-    if (invalid.length) return { mode: 'STOPPED', message: `Không thể đóng STEP 3B với HOLD / NO ADJ: còn ${invalid.length} vật tư CONTROL chưa PASS (${invalid.slice(0, 5).map((r) => r.code).join(', ')}). Sửa DETAIL / BUILD rồi mới quyết định.` };
+    // v1.15.1: HOLD books nothing, so a BLOCK material may be held (warning only). It may not be left on REVIEW.
+    const invalid = rows.filter((r) => utxt(r.status) !== 'PASS' && utxt(r.decision) === 'REVIEW');
+    if (invalid.length) return { mode: 'STOPPED', message: `Vật tư BLOCK chỉ được HOLD (không điều chỉnh): ${invalid.length} dòng BLOCK đang REVIEW (${invalid.slice(0, 5).map((r) => r.code).join(', ')}). Đổi sang HOLD hoặc để trống.` };
     if (!ttxt(reason)) return { mode: 'NEED_REASON' };
-    let nHold = 0, nReview = 0, nBlank = 0;
+    let nHold = 0, nReview = 0, nBlank = 0, nBlockHeld = 0;
     for (const r of rows) {
       let dec = utxt(r.decision);
       if (!dec) { dec = 'HOLD'; r.decision = 'HOLD'; nBlank++; } else if (dec === 'HOLD') nHold++; else nReview++;
-      if (!ttxt(r.note)) r.note = 'NO ADJ: ' + reason;
-      if (utxt(r.status) === 'PASS') r.gate = dec === 'HOLD' ? 'HOLD' : 'REVIEW';
+      if (!ttxt(r.note)) r.note = (utxt(r.status) !== 'PASS' ? `NO ADJ (${r.status}): ` : 'NO ADJ: ') + reason;
+      if (utxt(r.status) === 'PASS') r.gate = dec === 'HOLD' ? 'HOLD' : 'REVIEW'; else nBlockHeld++;
       r.wipPostQty = r.wipPostAmt = r.pcPostQty = r.pcPostAmt = null; r.postCheck = 'NOT POSTED';
       r.appliedDecision = utxt(r.decision); // v1.14.34 (ENH-03): quyết định đã được APPLY
     }
     control.appliedAt = nowISO(); control.noAdj = { at: control.appliedAt, reason };
-    return { mode: 'NO_ADJ', nHold: nHold + nBlank, nReview, nBlank };
+    return { mode: 'NO_ADJ', nHold: nHold + nBlank, nReview, nBlank, nBlockHeld };
   }
   const wi = new Map(); step3.rows.forEach((m) => wi.set(k(m.code), m));
   let blocked = 0, unmapped = 0, warn = 0; const toApply = [];
@@ -435,14 +436,14 @@ export function applyControl(control, step3, reason) {
 
 /**
  * v1.14.34 (ENH-03): cổng STEP 3B dùng chung cho STEP 4, STEP 5 và CLOSE. Trả về '' khi đạt, hoặc lý do đầu tiên.
- * Quy tắc: HOLD không gỡ được BLOCK; mọi dòng phải có quyết định; APPROVE phải đã APPLY;
+ * Quy tắc: dòng BLOCK chỉ qua được khi HOLD (v1.15.1: HOLD không ghi sổ gì nên BLOCK chỉ là cảnh báo); mọi dòng phải có quyết định; APPROVE phải đã APPLY;
  * quyết định không được đổi sau lần APPLY gần nhất; đóng không điều chỉnh cần lý do đủ dài.
  */
 export function step3BGateReason(control, { forClose = false, reg632 = [] } = {}) {
   if (!control || !control.builtAt) return 'STEP 3B chưa BUILD.';
   const rows = control.rows || [];
-  const bad = rows.filter((r) => utxt(r.status) !== 'PASS');
-  if (bad.length) return `STEP 3B còn ${bad.length} vật tư CONTROL chưa PASS (${bad.slice(0, 5).map((r) => r.code).join(', ')}). HOLD không gỡ được BLOCK: sửa nguyên nhân rồi BUILD lại.`;
+  const bad = rows.filter((r) => utxt(r.status) !== 'PASS' && utxt(r.decision) !== 'HOLD');
+  if (bad.length) return `STEP 3B còn ${bad.length} vật tư CONTROL BLOCK chưa HOLD (${bad.slice(0, 5).map((r) => r.code).join(', ')}). Sửa nguyên nhân rồi BUILD lại, hoặc chọn HOLD (không điều chỉnh) rồi 2 - APPLY & SYNC.`;
   const blank = rows.filter((r) => !utxt(r.decision)).length;
   if (blank) return `STEP 3B còn ${blank} dòng chưa có quyết định (APPROVE / HOLD / REVIEW).`;
   const wait = rows.filter((r) => r.gate === 'APPROVED - AWAIT APPLY').length;
