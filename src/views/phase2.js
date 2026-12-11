@@ -26,7 +26,7 @@ export function derive(S) {
     let engPosted = 0; for (const v of posted.values()) engPosted += v.amt;
     const balancePass = w.control ? B.balancePassCount(w.control, d.step3) : 0;
     const step4Posted = d.step4 && d.step4.snap ? d.step4.snap.posted3B : null;
-    const buildStale = !!(w.control && w.control.fp && w.control.fp !== B.buildFingerprint(w.input, d.erpMap, d.step2, d.step3, B.basisOf(w)));
+    const buildStale = !!(w.control && w.control.fp && w.control.fp !== B.buildFingerprint(w.input, d.erpMap, d.step2, d.step3, B.basisOf(w), w.focQty));
     const controls = step3bControls({ erpMap: d.erpMap, period, input: w.input, inputD, engine: w.engine, engDyn, detail: w.detail, control: w.control, reg632: w.reg632, wf, balancePass, step3: d.step3, step4Posted, buildStale });
     out.d3b = { inputD, engDyn, wf, posted, engPosted, balancePass, controls, buildStale };
   }
@@ -114,12 +114,31 @@ function editList(el, cfg) {
 const tabsHTML = (cur, tabs, attr) => `<div class="tabs" role="tablist">${tabs.map(([id, label]) => `<button type="button" role="tab" class="tab ${id === cur ? 'on' : ''}" ${attr}="${id}" aria-selected="${id === cur}">${esc(label)}</button>`).join('')}</div>`;
 
 // ======================= STEP 3B view =======================
+// v1.15.0: materials with PC-M Total Cost = 0 that stopped the last BUILD, and the materials confirmed as FOC
+function focCard(w, edit) {
+  const blk = (w.lastBlocked && w.lastBlocked.rows) || [];
+  const conf = Object.entries(w.focQty || {});
+  if (!blk.length && !conf.length) return '';
+  const amt = (v) => A.fmtNum(Math.round(v || 0));
+  return `${blk.length ? `<div class="alert block b3-foc"><h3 style="margin:0 0 6px">BUILD dừng: ${blk.length} vật tư có tiêu hao trên PC-M nhưng Total Cost = 0</h3>
+    <p>Phân bổ đang theo <b>giá trị tiêu hao</b>, nên vật tư có PC-M Total Cost = 0 không có tỷ lệ để chia. Nếu là <b>hàng FOC</b> (không có chi phí), bấm “Xác nhận hàng FOC” – STEP 3B chia điều chỉnh WIP của <b>riêng mã đó theo SL tiêu hao</b>, các vật tư khác vẫn theo giá trị. Nếu không phải FOC, sửa giá xuất trên FAST rồi import lại PC-M.</p>
+    <table class="cp"><thead><tr><th>Mã vật tư</th><th>Tên</th><th>ERP</th><th class="r">Dòng PC-M</th><th class="r">SL tiêu hao</th><th class="r">PC-M Total Cost</th><th class="r">Điều chỉnh WIP (VND)</th><th></th></tr></thead><tbody>
+    ${blk.map((b) => `<tr><td><b>${esc(b.key)}</b></td><td>${esc(b.desc || '')}</td><td>${esc(b.erp)}</td><td class="r">${A.fmtNum(b.lines)}</td><td class="r">${A.fmtNum(b.qty)}</td><td class="r">${amt(b.amt)}</td><td class="r">${amt(b.wipAmt)}${(b.wipAmt || 0) > 1 ? ' <span class="pill s-review" title="Hàng FOC nhưng điều chỉnh WIP khác 0 – kiểm tra nguồn giá trị (MI-M / Stock Out / tồn đầu)">≠ 0</span>' : ''}</td>
+      <td>${edit && !(w.focQty || {})[b.key] ? `<button class="btn sm" type="button" data-act="3b-foc" data-code="${esc(b.key)}">Xác nhận hàng FOC</button>` : (w.focQty || {})[b.key] ? '<span class="pill s-review">Đã xác nhận – BUILD lại</span>' : ''}</td></tr>`).join('')}
+    </tbody></table></div>` : ''}
+  ${conf.length ? `<div class="alert review b3-foc"><b>Hàng FOC đã xác nhận – chia theo SL tiêu hao (${conf.length}):</b>
+    <table class="cp"><thead><tr><th>Mã vật tư</th><th>Tên</th><th class="r">Điều chỉnh WIP (VND)</th><th>Ghi chú</th><th>Người · lúc</th><th></th></tr></thead><tbody>
+    ${conf.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(v.desc || '')}</td><td class="r">${amt(v.wipAmt)}</td><td>${esc(v.note)}</td><td>${esc(v.by || '')} · ${A.fmtTs(v.at)}</td><td>${edit ? `<button class="btn ghost sm" type="button" data-act="3b-foc-undo" data-code="${esc(k)}">Bỏ xác nhận</button>` : ''}</td></tr>`).join('')}
+    </tbody></table></div>` : ''}`;
+}
+
 export function view3b(el) {
   const S = A.S; const d = S.d; const D = A.derived().d3b;
   const w = d.wipadj || { input: [] };
   if (!d.step3 || !D) { el.innerHTML = `<section class="page"><h1>STEP 3B · Điều chỉnh WIP trực tiếp</h1>${A.emptyNote('Cần chạy STEP 3A (Material WIP) trước.', 'step3', 'Mở STEP 3A')}</section>`; return; }
   const c = D.controls; const sync = B.inputSyncCheck(w.input, d.step3);
   const tab = S.tab3b || 'control';
+  const edit0 = A.canEdit();
   el.innerHTML = `<section class="page">
     <header class="ph"><div><h1>STEP 3B · Điều chỉnh WIP trực tiếp</h1><p class="lead">Dọn WIP âm / tồn dư: vật tư âm được phân bổ vào lô PC theo tỷ lệ tiêu hao thực tế (ACTUAL_USAGE), theo giá trị RM trong cùng ERP (ERP_AMOUNT) hoặc chuyển thẳng 632 (DIRECT_632). Quy tắc hạch toán: WIP = −Basis, PC = +Basis.</p></div>
       <div class="result"><span>Kết quả</span>${A.pill(c.status)}<small>${esc(c.okText)}</small></div></header>
@@ -131,6 +150,7 @@ export function view3b(el) {
       <span class="muted">Build ${A.fmtTs(w.control && w.control.builtAt)} · Apply ${A.fmtTs(w.control && w.control.appliedAt)}${w.control && w.control.noAdj ? ` · Đóng không điều chỉnh: ${esc(w.control.noAdj.reason)}` : ''}</span>
     </div>
     ${sync.inSync ? '' : `<div class="alert review">INPUT chưa khớp WIP âm hiện tại: thiếu ${sync.added}, thừa ${sync.removed}, basis khác ${sync.basisDiff}. Bấm “Đồng bộ INPUT với WIP âm” (giữ lựa chọn / lý do đã nhập).</div>`}
+    ${focCard(w, edit0)}
     <div class="kpis">${A.kpiN('Vật tư INPUT', (w.input || []).length)}${A.kpiN('ACTUAL_USAGE / không tiêu hao', w.engine ? `${w.engine.nUse} / ${w.engine.nNo}` : '—')}${A.kpiN('Dòng DETAIL', (w.detail || []).length)}${A.kpiN('APPROVE / HOLD+REVIEW', `${c.approve} / ${c.holdRev}`)}${A.kpi('WIP điều chỉnh đã post', D.wf.approvedAdj)}${A.kpi('Closing WIP cuối', D.wf.finalClosing, true)}</div>
     <p class="muted">Việc tiếp theo: <b>${esc(c.next)}</b></p>
     <details ${c.status.startsWith('PASS') ? '' : 'open'}><summary>Checkpoint STEP 3B (${esc(c.okText)})</summary>${A.cpTable(c.rows)}</details>
@@ -189,6 +209,31 @@ export function view3b(el) {
   }
 }
 
+/** v1.15.0: confirm / undo "hàng FOC" for one material – its WIP adjustment is split by the PC-M quantity share. */
+export function do3bFoc(code) {
+  if (!A.guardEdit()) return;
+  const S = A.S; const w = S.d.wipadj || (S.d.wipadj = { input: [] });
+  const key = ttxt(code).toUpperCase();
+  const b = ((w.lastBlocked && w.lastBlocked.rows) || []).find((x) => x.key === key) || {};
+  const amt = Math.round(b.wipAmt || 0);
+  const note = (prompt(`Xác nhận ${key}${b.desc ? ` – ${b.desc}` : ''} là HÀNG FOC (không có chi phí, PC-M Total Cost = 0)?\n\n• PC-M: ${b.lines || '?'} dòng, SL tiêu hao ${A.fmtNum(b.qty || 0)} – Total Cost = 0\n• Điều chỉnh WIP của mã này: ${A.fmtNum(amt)} VND${amt > 1 ? ' – LƯU Ý: khác 0 dù là hàng FOC, sẽ chia vào các lô PC theo SL tiêu hao' : ''}\n\nXác nhận thì STEP 3B chia điều chỉnh WIP của RIÊNG mã này theo SL tiêu hao (các vật tư khác vẫn theo giá trị).\nGhi chú (bắt buộc, ≥ 5 ký tự):`, 'Hàng FOC – không có chi phí') || '').trim();
+  if (note.length < 5) { A.toast('Chưa xác nhận – cần ghi chú ít nhất 5 ký tự.', 'info'); return; }
+  w.focQty = w.focQty || {};
+  w.focQty[key] = { by: A.who(), at: new Date().toISOString(), note, qty: b.qty || 0, lines: b.lines || 0, wipAmt: b.wipAmt || 0, erp: b.erp || '', desc: b.desc || '' };
+  A.audit('STEP 3B - FOC CONFIRM', `${key} · ${note} · WIP ${amt} VND · PC-M ${b.lines || '?'} dòng`);
+  A.markDirty('wipadj', 'audit');
+  A.toast(`Đã xác nhận ${key} là hàng FOC. Bấm 1 · BUILD / REFRESH để chạy lại.`, 'review');
+}
+export function do3bFocUndo(code) {
+  if (!A.guardEdit()) return;
+  const S = A.S; const w = S.d.wipadj; const key = ttxt(code).toUpperCase();
+  if (!w || !w.focQty || !w.focQty[key]) return;
+  if (!confirm(`Bỏ xác nhận hàng FOC cho ${key}? BUILD lần sau sẽ lại dừng nếu PC-M Total Cost của mã này vẫn = 0.`)) return;
+  delete w.focQty[key];
+  A.audit('STEP 3B - FOC UNDO', key); A.markDirty('wipadj', 'audit');
+  A.toast(`Đã bỏ xác nhận FOC cho ${key}. Chạy lại BUILD.`, 'info');
+}
+
 export function do3bSync() {
   const S = A.S; const w = S.d.wipadj || (S.d.wipadj = { input: [] });
   const before = B.inputSyncCheck(w.input, S.d.step3);
@@ -201,18 +246,26 @@ export function do3bBuild() {
   const S = A.S; const w = S.d.wipadj || (S.d.wipadj = { input: [] });
   if (!(w.input || []).length) { const chk = B.inputSyncCheck([], S.d.step3); if (!chk.neg.length) { A.toast('STEP 3A không có vật tư WIP âm (CHECK NEGATIVE) – kỳ này không cần BUILD / APPLY STEP 3B. Chuyển sang STEP 4.', 'pass'); return; } w.input = B.writeInput([], S.d.step3, false); A.toast(`INPUT trống – đã tự điền ${w.input.length} vật tư WIP âm.`, 'info'); }
   w.basis = B.basisOf(w);
-  const r = B.runBuild({ erpMap: S.d.erpMap, input: w.input, control: w.control, reg632: w.reg632, basis: w.basis }, { step3: S.d.step3, step2: S.d.step2, datasets: S.d.datasets, period: S.period });
+  let r;
+  try { r = B.runBuild({ erpMap: S.d.erpMap, input: w.input, control: w.control, reg632: w.reg632, basis: w.basis, focQty: w.focQty }, { step3: S.d.step3, step2: S.d.step2, datasets: S.d.datasets, period: S.period }); }
+  catch (err) {
+    // v1.15.0: keep the list of materials with PC-M Total Cost = 0 so the 3B screen can offer the FOC confirmation per material
+    if (err && err.blocked) { w.lastBlocked = { at: new Date().toISOString(), rows: err.blocked }; A.markDirty('wipadj'); }
+    throw err;
+  }
+  w.lastBlocked = null;
   S.d.erpMap = r.erpMap; Object.assign(w, { engine: r.engine, detail: r.detail, control: r.control, reg632: r.reg632 });
-  A.audit('STEP 3B - BUILD', `Basis=${w.basis}; ZeroValue=${(r.engine.zeroValue || []).map((z) => z.key).join(',') || '-'}; Usage=${r.engine.nUse}; NoUsage=${r.engine.nNo}; Engine=${r.engine.rows.length}; Detail=${r.detail.length}; AllocReset=${r.control.allocResets || 0} · ${r.mapMsg}`);
+  A.audit('STEP 3B - BUILD', `Basis=${w.basis}; ZeroValue=${(r.engine.zeroValue || []).map((z) => z.key).join(',') || '-'}; FOC=${(r.engine.foc || []).map((z) => z.key).join(',') || '-'}; Usage=${r.engine.nUse}; NoUsage=${r.engine.nNo}; Engine=${r.engine.rows.length}; Detail=${r.detail.length}; AllocReset=${r.control.allocResets || 0} · ${r.mapMsg}`);
   A.markDirty('wipadj', 'erpMap', 'audit');
   const zv = r.engine.zeroValue || [];
-  A.toast(`${r.control.allocResets ? `[${r.control.allocResets} quyết định cũ đã đặt lại – phân bổ theo PC đã đổi] ` : ''}BUILD xong: ${r.detail.length} dòng detail,${r.control.rows.filter((x) => x.status === 'PASS').length}/${r.control.rows.length} vật tư PASS. ${r.mapMsg}${zv.length ? ` · ${zv.length} vật tư giá trị 0 (PC-M & WIP = 0 VND) chia theo SL, ghi sổ 0 VND: ${zv.map((z) => z.key).join(', ')}.` : ''}`, 'pass');
+  const fc = r.engine.foc || [];
+  A.toast(`${r.control.allocResets ? `[${r.control.allocResets} quyết định cũ đã đặt lại – phân bổ theo PC đã đổi] ` : ''}BUILD xong: ${r.detail.length} dòng detail,${r.control.rows.filter((x) => x.status === 'PASS').length}/${r.control.rows.length} vật tư PASS. ${r.mapMsg}${zv.length ? ` · ${zv.length} vật tư giá trị 0 (PC-M & WIP = 0 VND) chia theo SL, ghi sổ 0 VND: ${zv.map((z) => z.key).join(', ')}.` : ''}${fc.length ? ` · ${fc.length} hàng FOC đã xác nhận chia theo SL: ${fc.map((z) => z.key).join(', ')}.` : ''}`, 'pass');
 }
 export function do3bApply() {
   const S = A.S; const w = S.d.wipadj;
   if (!w || !w.control) { A.toast('Chưa BUILD.', 'block'); return; }
   if (!w.control.builtAt || w.control.builtAt < S.d.step3.runAt) { A.toast('CONTROL cũ hơn STEP 3. Chạy 1 BUILD / REFRESH trước.', 'block'); return; }
-  if (w.control.fp && w.control.fp !== B.buildFingerprint(w.input, S.d.erpMap, S.d.step2, S.d.step3, B.basisOf(w))) { A.toast('STOPPED: INPUT hoặc ERP map đã thay đổi sau lần BUILD mà người duyệt đã xem. Chạy 1 · BUILD / REFRESH rồi duyệt lại.', 'block'); return; }
+  if (w.control.fp && w.control.fp !== B.buildFingerprint(w.input, S.d.erpMap, S.d.step2, S.d.step3, B.basisOf(w), w.focQty)) { A.toast('STOPPED: INPUT hoặc ERP map đã thay đổi sau lần BUILD mà người duyệt đã xem. Chạy 1 · BUILD / REFRESH rồi duyệt lại.', 'block'); return; }
   let res = B.applyControl(w.control, S.d.step3, '');
   if (res.mode === 'NEED_REASON') {
     const prev = w.control.noAdj ? w.control.noAdj.reason : '';

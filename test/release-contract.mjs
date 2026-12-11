@@ -12,7 +12,7 @@ const app = fs.readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 const phase3 = fs.readFileSync(new URL('../src/views/phase3.js', import.meta.url), 'utf8');
 
 const v = pkg.version;
-ok('package version = 1.14.99', v === '1.14.99');
+ok('package version = 1.15.0', v === '1.15.0');
 ok('APP_VERSION matches package version', cfg.includes(`web ${v}`));
 ok('PWA cache version matches package version', sw.includes(`const VERSION = 'v${v}'`));
 ok('README release header matches package version', readme.includes(`v${v} `));
@@ -84,5 +84,8 @@ ok('Xưởng giá thành staff are the cats', fs.readFileSync(new URL('../src/vi
 // v1.14.99 duplicate PC + product lines: confirm at STEP 1 (part F), STEP 4 merges
 const dqSrc2 = fs.readFileSync(new URL('../src/engine/dataquality.js', import.meta.url), 'utf8');
 ok('PC-P lines with the same PC + product are part F (confirm) and STEP 4 merges only confirmed keys', dqSrc2.includes('export function pcDuplicates(') && dqSrc2.includes("F: 'Trùng phiếu PC + mã sản phẩm (PC-P)'") && fs.readFileSync(new URL('../src/engine/step4.js', import.meta.url), 'utf8').includes('dupKeys && dupKeys.has(key)') && app.includes('id="dq-pcdup"'));
+// v1.15.0 STEP 3B: per-material FOC confirmation (PC-M Total Cost = 0) splits that material by qty
+const s3bSrc = fs.readFileSync(new URL('../src/engine/step3b.js', import.meta.url), 'utf8');
+ok('STEP 3B FOC confirmation: engine lifts only confirmed keys, fingerprint includes them, screen offers the button', s3bSrc.includes('focQty = null') && s3bSrc.includes('#FOC:') && fs.readFileSync(new URL('../src/views/phase2.js', import.meta.url), 'utf8').includes('data-act="3b-foc"') && app.includes("case '3b-foc':"));
 console.log(`\n${total - fail}/${total} v${v} release contracts passed${fail ? `, ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);

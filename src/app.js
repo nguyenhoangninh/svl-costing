@@ -405,7 +405,7 @@ function guardPeriod() {
 const guardMutate = () => guardEdit() && guardPeriod();
 const who = () => (store.cloud.user ? store.cloud.user.email : 'thiết bị này');
 const canEditPeriod = () => store.canEdit() && !isClosed();
-const WRITE_ACTS = new Set(['new-period', 'dq-confirm', 'dq-unconfirm', 'cfg-fg-save', 'cfg-fg-confirm', 'cfg-fg-undo', 'run-step2', 'cons-reconcile', 'pc-basis-apply', 'pc-basis-undo', 'approve-step2-fallback', 'run-step3', 'roll-wip', 'validate-wip', 'reset-wip', 'reset-erp', 'push-cloud', 'delete-period', '3b-sync', '3b-build', '3b-apply', '3b-all', 'sales-save', 'ret-save', 'pm-update', 'run-step4', 'fgp-post', 'fgp-roll', 's5-roll', 's5-validate', 's5-run', 's5r-run', 's5-hist', 's5-close', 's5-reopen']);
+const WRITE_ACTS = new Set(['new-period', 'dq-confirm', 'dq-unconfirm', 'cfg-fg-save', 'cfg-fg-confirm', 'cfg-fg-undo', 'run-step2', 'cons-reconcile', 'pc-basis-apply', 'pc-basis-undo', 'approve-step2-fallback', 'run-step3', 'roll-wip', 'validate-wip', 'reset-wip', 'reset-erp', 'push-cloud', 'delete-period', '3b-sync', '3b-build', '3b-apply', '3b-all', '3b-foc', '3b-foc-undo', 'sales-save', 'ret-save', 'pm-update', 'run-step4', 'fgp-post', 'fgp-roll', 's5-roll', 's5-validate', 's5-run', 's5r-run', 's5-hist', 's5-close', 's5-reopen']);
 
 /** Locale-safe number entry (F-16). Returns the number, null for blank, or undefined (after a toast) when ambiguous / invalid. */
 function parseNum(v, label) {
@@ -1995,6 +1995,8 @@ document.addEventListener('click', async (e) => {
     case '3b-build': try { await busy('Đang BUILD STEP 3B…', async () => P2.do3bBuild()); } catch (err) { toast('STEP 3B BUILD dừng: ' + (err && err.message || err), 'block'); console.error(err); } render(); break;
     case '3b-apply': try { await busy('Đang APPLY STEP 3B…', async () => P2.do3bApply()); } catch (err) { toast('STEP 3B APPLY dừng: ' + (err && err.message || err), 'block'); console.error(err); } render(); break;
     case '3b-all': P2.do3bAll(a.dataset.dec); render(); break;
+    case '3b-foc': P2.do3bFoc(a.dataset.code); render(); break;
+    case '3b-foc-undo': P2.do3bFocUndo(a.dataset.code); render(); break;
     case 'sales-save': await busy('Đang Validate & Save doanh thu…', async () => P2.doSalesSave()); render(); break;
     case 'pm-update': await busy('Đang cập nhật Price Master…', async () => P2.doPMUpdate()); render(); break;
     case 'run-step4': await busy('Đang chạy STEP 4…', async () => { P2.doStep4(); FGP.postCurrent(S, { silent: true }); }); render(); break;
