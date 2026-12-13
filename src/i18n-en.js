@@ -764,6 +764,8 @@ export const EN = {
 "Quy tắc": "Rule",
 "Quy tắc phân bổ": "Allocation rules",
 "Quyết định người duyệt (APPROVE / HOLD)": "Reviewer decision (APPROVE / HOLD)",
+"Vật tư đã có quyết định (APPROVE / HOLD / REVIEW)": "Materials with a decision (APPROVE / HOLD / REVIEW)",
+"APPROVE {#} · HOLD {#} · REVIEW {#} – APPROVE = post | HOLD / REVIEW = không điều chỉnh": "APPROVE {#} · HOLD {#} · REVIEW {#} – APPROVE = post | HOLD / REVIEW = no adjustment",
 "Quản trị": "Admin",
 "REVIEW - BẤT THƯỜNG": "REVIEW - ABNORMAL",
 "REVIEW - THIẾU COST": "REVIEW - MISSING COST",
