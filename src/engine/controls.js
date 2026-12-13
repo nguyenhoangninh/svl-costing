@@ -199,7 +199,12 @@ export function step3bControls(x) {
   const shareBad = shareBadRows.length;
   const pending632 = (reg632 || []).filter((r) => r.record === 'READY FOR ACCOUNTING' || r.record === 'PENDING RECORD INFO').length;
   const builtAt = control ? control.builtAt : '', appliedAt = control ? control.appliedAt : '';
-  const d84 = passC === 0 || approve === passC ? 'PASS' : blankDec > 0 ? 'REVIEW - DECISION MISSING' : approve === 0 ? 'REVIEW - NO ADJ (HOLD)' : 'REVIEW - PARTIAL APPROVE';
+  // v1.15.2: checkpoint 10 checks that every CONTROL row has a decision. APPROVE all, HOLD all (NO ADJ) and a mix are all valid decisions;
+  // only a missing decision or a row left on REVIEW stays REVIEW.
+  const holdN = rowsC.filter((r) => String(r.decision).toUpperCase() === 'HOLD').length;
+  const revN = rowsC.filter((r) => String(r.decision).toUpperCase() === 'REVIEW').length;
+  const decided = rowsC.length - blankDec;
+  const d84 = !rowsC.length ? 'PASS' : blankDec > 0 ? 'REVIEW - DECISION MISSING' : revN > 0 ? 'REVIEW - DECISION REVIEW' : 'PASS';
   const postedOK = rowsC.filter((r) => r.postCheck === 'POSTED PASS' || r.postCheck === '632 REGISTER READY').length;
   const fresh = !builtAt ? 'NOT RUN' : (step3 && builtAt < step3.runAt) || x.buildStale ? 'RERUN BUILD' : approve === 0 && !rowsC.some((r) => r.gate === 'READY TO POST') ? 'CURRENT' : (appliedAt || '') < builtAt ? 'RERUN APPLY' : 'CURRENT';
   const rows = [
@@ -212,7 +217,7 @@ export function step3bControls(x) {
     cp('07', 'CONTROL PASS = số vật tư INPUT', inN, passC, passC - inN, passC === inN ? 'PASS' : rowsC.some((r) => String(r.status).startsWith('BLOCK')) ? sev(rowsC.filter((r) => String(r.status).startsWith('BLOCK')).map((r) => r.code)) : 'REVIEW', 'CONTROL cột Control Status'),
     cp('08', 'Tỷ lệ phân bổ <> 100% (dòng)', 0, shareBad, shareBad, shareBad === 0 ? 'PASS' : sev(shareBadRows.map((r) => r.code)), 'Share phải bằng 100%'),
     cp('09', 'Chiều số dư', rowsC.length, balancePass, balancePass - rowsC.length, balancePass === rowsC.length ? 'PASS' : 'REVIEW', 'Điều chỉnh phải làm giảm |WIP ERP|'),
-    cp('10', 'Quyết định người duyệt (APPROVE / HOLD)', passC, approve, approve - passC, d84, 'APPROVE = post | HOLD / REVIEW = không điều chỉnh'),
+    cp('10', 'Vật tư đã có quyết định (APPROVE / HOLD / REVIEW)', rowsC.length, decided, decided - rowsC.length, d84, `APPROVE ${approve} · HOLD ${holdN} · REVIEW ${revN} – APPROVE = post | HOLD / REVIEW = không điều chỉnh`),
     cp('11', 'Đã APPROVE nhưng chưa APPLY', 0, rowsC.filter((r) => r.gate === 'APPROVED - AWAIT APPLY').length, '', rowsC.some((r) => r.gate === 'APPROVED - AWAIT APPLY') ? 'RERUN APPLY' : 'PASS', 'Chạy 2 APPLY & SYNC'),
     cp('12', 'Posted PASS / sổ 632', approve, postedOK, postedOK - approve, rowsC.some((r) => r.postCheck === 'POST CHECK') ? 'CHECK' : postedOK === approve ? 'PASS' : 'RERUN APPLY', 'CONTROL cột Post Check'),
     cp('13', 'CONTROL: vế WIP + vế PC = 0', 0, sumZ + sumAB, sumZ + sumAB, Math.abs(sumZ + sumAB) <= TOLA ? 'PASS' : 'CHECK', 'CONTROL Z + AB'),

@@ -567,6 +567,15 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
   eq('3B v1.15.1: held BLOCK → checkpoints 06/07/08 REVIEW - HOLD, result not BLOCK', [['06', '07', '08'].map((n) => ch.rows.find((r) => r.no === n).status).join(','), ch.status === 'BLOCK'], ['REVIEW - HOLD,REVIEW - HOLD,REVIEW - HOLD', false]);
   const cn = step3bControls({ period: P9, input: [{ code: 'RM3' }], inputD: [{ key: 'RM3', check: 'PASS' }], engine: { period: P9 }, detail: blkDet, step3: mk([okRow, negRow]), wf, control: blkCtl('REVIEW') });
   eq('3B v1.15.1: BLOCK not held stays BLOCK', cn.rows.find((r) => r.no === '07').status, 'BLOCK');
+  // v1.15.2: checkpoint 10 = every CONTROL row has a decision; NO ADJ (all HOLD) is a decision, not a gap
+  const c10 = (rows) => step3bControls({ period: P9, input: [{ code: 'RM3' }], inputD: [{ key: 'RM3', check: 'PASS' }], engine: { period: P9 }, detail: [], step3: mk([okRow, negRow]), wf, control: { builtAt: '2026-10-12T17:00:00Z', appliedAt: '2026-10-12T17:05:00Z', rows } }).rows.find((r) => r.no === '10');
+  const pr = (code, decision) => ({ code, status: 'PASS', decision, method: 'ACTUAL_USAGE', share: 1 });
+  const allHold = c10([pr('A', 'HOLD'), pr('B', 'HOLD'), { ...pr('C', 'HOLD'), status: 'BLOCK - DETAIL' }]);
+  eq('3B v1.15.2: cp10 NO ADJ (all HOLD) → PASS, no difference', [allHold.expected, allHold.actual, allHold.diff, allHold.status], [3, 3, 0, 'PASS']);
+  eq('3B v1.15.2: cp10 partial approve → PASS', c10([pr('A', 'APPROVE'), pr('B', 'HOLD')]).status, 'PASS');
+  const miss = c10([pr('A', 'APPROVE'), pr('B', '')]);
+  eq('3B v1.15.2: cp10 missing decision → REVIEW, diff −1', [miss.status, miss.diff], ['REVIEW - DECISION MISSING', -1]);
+  eq('3B v1.15.2: cp10 row left on REVIEW → REVIEW', c10([pr('A', 'REVIEW')]).status, 'REVIEW - DECISION REVIEW');
 }
 
 // ---- v1.14.18 STEP 3B ACTUAL_USAGE AMOUNT: every material with PC-M Total Cost ≤ 0 is reported in one error (no stop at the first)
