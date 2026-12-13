@@ -576,6 +576,12 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
   const miss = c10([pr('A', 'APPROVE'), pr('B', '')]);
   eq('3B v1.15.2: cp10 missing decision → REVIEW, diff −1', [miss.status, miss.diff], ['REVIEW - DECISION MISSING', -1]);
   eq('3B v1.15.2: cp10 row left on REVIEW → REVIEW', c10([pr('A', 'REVIEW')]).status, 'REVIEW - DECISION REVIEW');
+  // v1.15.3: STEP 4 not yet run → cp18 INFO (3B result not RERUN REQUIRED); STEP 4 run with another 3B amount → RERUN STEP 4
+  const c18 = (step4Posted) => step3bControls({ period: P9, input: [{ code: 'RM3' }], inputD: [{ key: 'RM3', check: 'PASS' }], engine: { period: P9 }, detail: [], step3: mk([okRow, negRow]), wf, step4Posted, control: { builtAt: '2026-10-12T17:00:00Z', appliedAt: '2026-10-12T17:05:00Z', rows: [pr('A', 'HOLD')] } });
+  const n18 = c18(null);
+  eq('3B v1.15.3: STEP 4 not run → cp18 INFO, no RERUN STEP 4 row', [n18.rows.find((r) => r.no === '18').status, n18.rows.some((r) => r.status === 'RERUN STEP 4')], ['INFO', false]);
+  eq('3B v1.15.3: STEP 4 ran with old 3B amount → RERUN STEP 4', c18(5000).rows.find((r) => r.no === '18').status, 'RERUN STEP 4');
+  eq('3B v1.15.3: STEP 4 ran with same amount → PASS', c18(0).rows.find((r) => r.no === '18').status, 'PASS');
 }
 
 // ---- v1.14.18 STEP 3B ACTUAL_USAGE AMOUNT: every material with PC-M Total Cost ≤ 0 is reported in one error (no stop at the first)

@@ -3025,6 +3025,8 @@ export const SRC_EXACT = {
 "Vật tư giá trị 0 (PC-M & WIP = 0 VND) – chia theo SL, ghi sổ 0 VND": "Zero-value materials (PC-M & WIP = 0 VND) – split by qty, posted 0 VND",
 "Phân bổ đang theo giá trị tiêu hao, nên vật tư có PC-M Total Cost = 0 không có tỷ lệ để chia. Nếu là hàng FOC (không có chi phí), bấm “Xác nhận hàng FOC” – STEP 3B chia điều chỉnh WIP của riêng mã đó theo SL tiêu hao, các vật tư khác vẫn theo giá trị. Nếu không phải FOC, sửa giá xuất trên FAST rồi import lại PC-M.": "Allocation is by consumed value, so a material with PC-M Total Cost = 0 has no share to split by. If it is an FOC item (no cost), click “Confirm FOC item” – STEP 3B splits the WIP adjustment of that code only by consumed qty; other materials stay by value. If it is not FOC, fix the issue price in FAST and re-import PC-M.",
 "Xác nhận hàng FOC": "Confirm FOC item",
+"STEP 4 chưa chạy – STEP 4 sẽ nhận số 3B khi chạy": "STEP 4 not run yet – STEP 4 takes the 3B amount when it runs",
+"Chạy lại STEP 4 (STEP 4 đang dùng số 3B cũ)": "Run STEP 4 again (STEP 4 uses an old 3B amount)",
 "{#} vật tư BLOCK – không có cơ sở phân bổ / chưa hợp lệ.": "{#} BLOCK materials – no allocation basis / not valid.",
 "Vật tư BLOCK không thể APPROVE; chọn": "BLOCK materials cannot be APPROVED; choose",
 "(không điều chỉnh – không ghi sổ, WIP âm giữ nguyên) rồi 2 · APPLY & SYNC, hoặc sửa nguyên nhân rồi BUILD lại.": "(no adjustment – nothing booked, negative WIP stays) then 2 · APPLY & SYNC, or fix the cause and BUILD again.",

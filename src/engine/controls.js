@@ -225,7 +225,10 @@ export function step3bControls(x) {
     cp('15', 'ENGINE → PC = vế PC CONTROL ★', sumABnon632, engPosted, engPosted - sumABnon632, Math.abs(engPosted - sumABnon632) <= TOLA ? 'PASS' : 'BLOCK', 'Số thực sự vào PC-P'),
     cp('16', 'WIP cuối = Closing ERP + điều chỉnh', wf ? wf.erpClosing + wf.approvedAdj : 0, wf ? wf.finalClosing : 0, wf ? wf.bridge : 0, wf && wf.bridgeStatus === 'PASS' ? 'PASS' : 'CHECK', 'Final Closing WIP'),
     cp('17', 'Vật tư WIP âm còn lại', 0, wf ? wf.negFinal : 0, wf ? wf.negFinal : 0, wf && wf.negFinal === 0 ? 'PASS' : 'REVIEW', 'Final closing qty < 0'),
-    cp('18', 'STEP 4 nhận = ENGINE posted', engPosted, step4Posted ?? '', step4Posted === undefined || step4Posted === null ? '' : step4Posted - engPosted, step4Posted !== undefined && step4Posted !== null && Math.abs(step4Posted - engPosted) <= TOLA ? 'PASS' : 'RERUN STEP 4', 'Snapshot lần chạy STEP 4'),
+    // v1.15.3: STEP 4 not run yet is the next step, not a 3B rerun – INFO; RERUN STEP 4 only when STEP 4 ran with another 3B amount
+    (step4Posted === undefined || step4Posted === null)
+      ? cp('18', 'STEP 4 nhận = ENGINE posted', engPosted, '', '', 'INFO', 'STEP 4 chưa chạy – STEP 4 sẽ nhận số 3B khi chạy')
+      : cp('18', 'STEP 4 nhận = ENGINE posted', engPosted, step4Posted, step4Posted - engPosted, Math.abs(step4Posted - engPosted) <= TOLA ? 'PASS' : 'RERUN STEP 4', 'Snapshot lần chạy STEP 4'),
     cp('19', 'DIRECT_632 chờ ghi sổ', 0, pending632, pending632, pending632 === 0 ? 'PASS' : 'REVIEW', 'Ghi Nợ/Có 632 trên FAST'),
     cp('20', 'Freshness: Build ≥ STEP 3, Apply ≥ Build', step3 ? step3.runAt : '', appliedAt || builtAt, '', fresh, 'Expected = STEP 3 | Actual = lần Apply'),
   ];
@@ -247,7 +250,8 @@ export function step3bControls(x) {
   else if (s(9) === 'REVIEW - DECISION MISSING') next = 'Người duyệt: APPROVE / HOLD trong CONTROL';
   else if (s(10) !== 'PASS' || s(11) !== 'PASS' || s(19) === 'RERUN APPLY') next = 'Chạy 2 APPLY & SYNC';
   else if ([12, 13, 14, 15].some((i) => s(i) !== 'PASS')) next = 'Kiểm tra cầu nối posting (13-16)';
-  else if (s(17) !== 'PASS') next = 'Chạy STEP 4';
+  else if (s(17) !== 'PASS' && s(17) !== 'INFO') next = 'Chạy lại STEP 4 (STEP 4 đang dùng số 3B cũ)';
+  else if (s(17) === 'INFO') next = 'Chạy STEP 4';
   else if (s(16) !== 'PASS' || s(18) !== 'PASS') next = approve === 0 ? 'HOLD – không điều chỉnh WIP. Chạy STEP 4' : 'Xem lại WIP âm còn lại / sổ 632';
   else next = 'Chạy STEP 4';
   return { rows, okText: o.okText, status: o.status, next, approve, holdRev };
