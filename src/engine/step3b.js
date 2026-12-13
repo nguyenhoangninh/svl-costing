@@ -9,8 +9,8 @@ const k = (v) => ttxt(v);      // material key (text, as Q = B & "")
 const ukey = (v) => ttxt(v).toUpperCase();
 
 // ======================= ERP ownership map =======================
-export const MAP_FIELDS = ['code', 'name', 'unit', 'erp', 'src', 'sheets', 'rowsN', 'rule', 'review', 'priority', 'reason', 'step3Status', 'override', 'overrideNote', 'approvedBy', 'approvedAt', 'effFrom', 'active', 'version', 'b2Review'];
-export const MAP_HEADERS = ['Item Code', 'Item Name', 'Unit', 'ERP Assigned', 'ERP Source', 'Evidence Sheets', 'Evidence Rows', 'WIP Rule Candidate', 'Review Status', 'Priority', 'Review Reason', 'Current Step 3 Status', 'User ERP Override', 'Override Note', 'Approved By', 'Approved At', 'Effective From', 'Active Flag', 'Source Version', 'B2 Review Status'];
+export const MAP_FIELDS = ['code', 'name', 'unit', 'erp', 'src', 'sheets', 'rowsN', 'rule', 'review', 'priority', 'reason', 'step3Status', 'override', 'overrideNote', 'approvedBy', 'approvedAt', 'effFrom', 'active', 'version', 'b2Review', 'foc', 'focBy', 'focAt', 'focNote'];
+export const MAP_HEADERS = ['Item Code', 'Item Name', 'Unit', 'ERP Assigned', 'ERP Source', 'Evidence Sheets', 'Evidence Rows', 'WIP Rule Candidate', 'Review Status', 'Priority', 'Review Reason', 'Current Step 3 Status', 'User ERP Override', 'Override Note', 'Approved By', 'Approved At', 'Effective From', 'Active Flag', 'Source Version', 'B2 Review Status', 'FOC', 'FOC confirmed by', 'FOC confirmed at', 'FOC note'];
 
 function evidence(datasets) {
   const ev = new Map(), evS = new Map();
@@ -74,6 +74,14 @@ export function refreshErpMap(map, step3, datasets, period) {
   }
   const chg = nChanged ? ` ${nChanged} vật tư có phát sinh kỳ này ở hệ ERP khác map – cần xác nhận (Review = ERP CHANGED).` : '';
   return { map: { period, rows, refreshedAt: nowISO() }, added, nRev, nChanged, msg: (added ? `ERP MAP: ${added} vật tư mới, ${nRev} cần REVIEW.` : 'ERP MAP đã cập nhật – không có vật tư mới.') + chg };
+}
+/** v1.16.0 (audit ACC-08): FOC materials live in the ERP MAP (master data carried to the next period); confirmations made
+ * before v1.16.0 sit in the period's 3B data (focQty) and still count. Keys are material codes. */
+export function effectiveFoc(map, focQty = null) {
+  const out = {};
+  for (const r of (map && map.rows) || []) if (utxt(r.foc) === 'Y' && k(r.code)) out[k(r.code)] = { by: r.focBy || '', at: r.focAt || '', note: r.focNote || '', desc: r.name || '', source: 'MAP' };
+  for (const [key, v] of Object.entries(focQty || {})) if (!out[key]) out[key] = { ...v, source: 'PERIOD' };
+  return out;
 }
 function mapIndex(map) {
   const m = new Map();
@@ -199,7 +207,7 @@ export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AM
   const rows = []; let nUse = 0, nNo = 0;
   const row = (key, erp, pc, prod, pname, qLot, qTot, bLot, bTot, share, note, type) => rows.push({ key, desc: inpDesc.get(key), erp, pc, prod, pname, qLot, qTot, bLot, bTot, share, note, type });
   // Gom TẤT CẢ vật tư lỗi (không dừng ở vật đầu tiên) để người dùng xử lý một lần.
-  const blocked = [], zeroValueMats = [], focMats = [];
+  const blocked = [], zeroValueMats = [], focMats = [], focPriced = [];
   for (const key of order) {
     const erp = inpErp.get(key); const d = useD.get(key);
     let totQ = 0, totA = 0; if (d) for (const v of d.values()) { totQ += v[3]; totA += v[4]; }
@@ -208,6 +216,8 @@ export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AM
     // There is no money to allocate, so the quantity share is used for the 0 VND posting (AMOUNT policy unaffected).
     const zeroValue = basis === 'AMOUNT' && totQ > 0 && !amountValid && !!d && [...d.values()].every((v) => v[4] === 0) && inpAmt.get(key) <= ZERO_VALUE_TOL;
     const isFoc = basis === 'AMOUNT' && totQ > 0 && !amountValid && !zeroValue && !!foc[key];
+    // v1.16.0: a material flagged FOC that now carries a PC-M cost is allocated by value as usual, but reported so the flag can be reviewed
+    if (foc[key] && d && totA > 0) focPriced.push({ key, erp, desc: inpDesc.get(key), qty: totQ, amt: totA });
     if (basis === 'AMOUNT' && totQ > 0 && !amountValid && !zeroValue && !isFoc) {
       let zeroLines = 0; for (const v of d.values()) if (v[4] <= 0) zeroLines++;
       blocked.push({ key, erp, desc: inpDesc.get(key), qty: totQ, amt: totA, lines: d.size, zeroLines, wipAmt: inpAmt.get(key), pcs: [...new Set([...d.values()].map((v) => v[0]))] });
@@ -243,7 +253,7 @@ export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AM
     throw err;
   }
   if (!rows.length) throw new Error('No ENGINE rows could be built.');
-  return { period, rows, nUse, nNo, basis, zeroValue: zeroValueMats, foc: focMats, rebuiltAt: nowISO() };
+  return { period, rows, nUse, nNo, basis, zeroValue: zeroValueMats, foc: focMats, focPriced, rebuiltAt: nowISO() };
 }
 
 /** Engine formula columns (A, B, F, G, H, Q:V, X:AB) from current INPUT and CONTROL. */
@@ -507,6 +517,47 @@ export function wipFinal(step3, control, map) {
   return { rows, approvedAdj: sumAA, erpClosing, finalClosing: sumAC, bridge, bridgeStatus: Math.abs(bridge) <= TOL_A ? 'PASS' : 'CHECK', postedPCTotal: sumAD, gateW4: postCheck ? 'CHECK' : 'POST LAYER READY', negFinal };
 }
 
+// ======================= allocation basis pre-check (v1.16.0, audit ACC-09) =======================
+/** ERPs that have PC lots ("PC-" prefix) in STEP 2 this period – the only systems ACTUAL_USAGE / ERP_AMOUNT can allocate into. */
+export function pcLotErps(step2) {
+  const out = new Set();
+  for (const p of (step2 && step2.pc) || []) if (['T', 'O'].includes(utxt(p.erp)) && ttxt(p.pcNo).slice(0, 3).toUpperCase() === 'PC-') out.add(utxt(p.erp));
+  return out;
+}
+/** INPUT materials on ERP_AMOUNT whose ERP has no PC lot this period: BUILD will report them BLOCK – NO ALLOCATION BASIS. */
+export function allocWarnings(inputD, step2) {
+  if (!step2) return [];
+  const lots = pcLotErps(step2);
+  return (inputD || []).filter((r) => r.key && r.check === 'PASS' && utxt(r.option) !== 'DIRECT_632' && !lots.has(utxt(r.erp)))
+    .map((r) => ({ key: r.key, desc: r.desc, erp: utxt(r.erp), amt: num(r.basisAmt) }));
+}
+
+// ======================= held negative WIP across periods (v1.16.0, audit ACC-07) =======================
+/** A material is "held" when its WIP is still negative after STEP 3B (no adjustment posted). */
+export const NEG_HOLD_ALERT = 3; // consecutive periods from which an explanation is expected
+/** Materials still negative after 3B in this period, with how many consecutive periods they have been held.
+ * register = the previous period's list carried into this period ({ fromPeriod, rows }); notes = this period's explanations. */
+export function negHoldRows(step3, control, map, register, period, notes = null) {
+  if (!step3) return [];
+  const wf = wipFinal(step3, control, map);
+  const prev = new Map(((register && register.rows) || []).map((r) => [k(r.code), r]));
+  const names = new Map(step3.rows.map((m) => [k(m.code), txt(m.name)]));
+  const nt = notes || {};
+  return wf.rows.filter((r) => r.finalQty < -0.000001).map((r) => {
+    const key = k(r.code); const p = prev.get(key);
+    const streak = p ? (num(p.streak) || 1) + 1 : 1;
+    return { code: key, name: names.get(key) || '', erp: r.erp, qty: r.finalQty, amt: r.finalAmt, streak, firstPeriod: p ? p.firstPeriod || register.fromPeriod : period, prevNote: p ? p.note || '' : '', note: ttxt(nt[key] && nt[key].note) ? nt[key].note : '', noteBy: nt[key] ? nt[key].by || '' : '' };
+  }).sort((a, b) => b.streak - a.streak || a.amt - b.amt);
+}
+/** Register carried into the next period: this period's held list, with this period's explanations. */
+export function negHoldCarry(prev) {
+  if (!prev || !prev.step3) return null;
+  const w = prev.wipadj || {};
+  const rows = negHoldRows(prev.step3, w.control, prev.erpMap, prev.negHold, prev.step3.period, w.negNotes)
+    .map((r) => ({ code: r.code, name: r.name, erp: r.erp, qty: r.qty, amt: r.amt, streak: r.streak, firstPeriod: r.firstPeriod, note: r.note || r.prevNote }));
+  return { fromPeriod: prev.step3.period, carriedAt: nowISO(), rows };
+}
+
 /** Engine posted amounts per (ERP, PC No., Product) → PC-P S:V / 04_PC_SOURCE N. */
 export function postedByLot(engDyn) {
   const m = new Map();
@@ -538,13 +589,14 @@ export function runBuild(state, ctx) {
   const mapRes = refreshErpMap(state.erpMap || { rows: [] }, step3, datasets, period);
   const inputD = deriveInput(state.input, mapRes.map, step3, period);
   const basis = state.basis || 'AMOUNT';
-  const engine = rebuildEngine(inputD, step2, datasets, period, basis, state.focQty);
+  const foc = effectiveFoc(mapRes.map, state.focQty);
+  const engine = rebuildEngine(inputD, step2, datasets, period, basis, foc);
   // BUILD clears reviewer columns before the legacy builder runs, then restores the snapshot.
   const engDyn0 = engineDynamic(engine, inputD, null);
   const detail = buildDetail(engDyn0, inputD);
   const control = buildControl(detail, inputD, state.control);
   // 632 rows that were RECORDED but are no longer approved -> keep only RECORDED rows (B2_ClearUnrecorded632)
   const reg632 = (state.reg632 || []).filter((r) => r.record === 'RECORDED');
-  control.fp = buildFingerprint(state.input, mapRes.map, step2, step3, basis, state.focQty); control.basis = basis;
+  control.fp = buildFingerprint(state.input, mapRes.map, step2, step3, basis, foc); control.basis = basis;
   return { erpMap: mapRes.map, engine, detail, control, reg632, mapMsg: mapRes.msg, builtAt: control.builtAt };
 }

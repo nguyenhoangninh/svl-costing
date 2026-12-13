@@ -49,7 +49,7 @@ const S = {
   d: emptyData(), dirty: new Set(), sync: 'local', syncMsg: '',
   dsView: 'PC-P-T',
 };
-function emptyData() { return { datasets: {}, importLog: {}, importAck: null, step2: null, consumeCfg: null, consFg: null, register: null, opening: null, step3: null, audit: [], erpMap: null, wipadj: null, salesImport: null, salesDB: null, returnsImport: null, returnsDB: null, fgProd: null, rwCfg: null, soPrice: [], manualPrice: [], pm: null, gl: null, directAdj: [], step4: null, lotCheck: null, lotParams: null, fgRef: null, fgOpen: null, step5: null, fgHistory: null, fifoOverrides: null, s5cfg: null, fgItems: null, closed: null, closedEver: null, rwArchive: null, pcAdj: null, dashPlan: null }; }
+function emptyData() { return { datasets: {}, importLog: {}, importAck: null, step2: null, consumeCfg: null, consFg: null, register: null, opening: null, step3: null, audit: [], erpMap: null, wipadj: null, salesImport: null, salesDB: null, returnsImport: null, returnsDB: null, fgProd: null, rwCfg: null, soPrice: [], manualPrice: [], pm: null, gl: null, directAdj: [], step4: null, lotCheck: null, lotParams: null, fgRef: null, fgOpen: null, step5: null, fgHistory: null, fifoOverrides: null, s5cfg: null, fgItems: null, closed: null, closedEver: null, rwArchive: null, pcAdj: null, dashPlan: null, negHold: null }; }
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const app = () => $('#main');
@@ -459,7 +459,7 @@ function renderSync() {
 }
 function cpTable(rows) {
   return `<table class="cp"><thead><tr><th>Checkpoint</th><th class="r">Kỳ vọng / Nguồn</th><th class="r">Thực tế</th><th class="r">Chênh lệch</th><th>Trạng thái</th><th>Quy tắc</th></tr></thead><tbody>
-  ${rows.map((r) => `<tr><td><span class="cp-no">${r.no}</span> ${esc(r.label)}</td><td class="r">${cpVal(r.expected)}</td><td class="r">${cpVal(r.actual)}</td><td class="r">${r.diff === '' ? '' : cpVal(r.diff)}</td><td>${pill(r.status)}</td><td class="muted">${esc(r.rule)}</td></tr>`).join('')}
+  ${rows.map((r) => `<tr><td${r.hint ? ` title="${esc(r.hint)}"` : ''}><span class="cp-no">${r.no}</span> ${esc(r.label)}${r.hint ? ' <span class="cp-hint" aria-hidden="true">ⓘ</span>' : ''}</td><td class="r">${cpVal(r.expected)}</td><td class="r">${cpVal(r.actual)}</td><td class="r">${r.diff === '' ? '' : cpVal(r.diff)}</td><td>${pill(r.status)}</td><td class="muted">${esc(r.rule)}</td></tr>`).join('')}
   </tbody></table>`;
 }
 function cpVal(x) {

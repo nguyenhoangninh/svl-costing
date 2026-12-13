@@ -336,6 +336,11 @@ function step5Controls(S, x) {
     const f200 = num(s3.openingAmt) + num(S3.miAmt) + num(S3.soAmt) + num(s4.alloc622) + num(s4.alloc627) + fifoC + bf - num(S3.mrAmt) - fl.totals.totalCost - x.d3b.wf.finalClosing - sumOf(reg, 'closingWIP') - rwOut;
     add('15a', 'Cầu nối TK 154 (gồm 3B & rework)', 0, f200, Math.abs(f200) <= 1 ? 'PASS' : stale ? 'RERUN FIFO' : 'REVIEW', 'WIP đầu kỳ + B/F + MI + Stock Out + 622 + 627 + FG đi rework − MR − nhập kho − WIP cuối (sau 3B) − rework WIP cuối');
   }
+  // v1.16.0 (audit ACC-07): materials still negative after 3B, with how long they have been held
+  if (x.d3b && x.d3b.negHold && x.d3b.negHold.length) {
+    const nh = x.d3b.negHold; const long = nh.filter((r) => r.streak >= 3); const open = long.filter((r) => !String(r.note || r.prevNote || '').trim());
+    add('15c', '3B · WIP âm còn treo sau điều chỉnh', 0, nh.length, open.length ? 'REVIEW' : 'INFO', `${A.fmtNum(nh.reduce((a, r) => a + num(r.amt), 0))} VND · ${long.length} mã treo từ 3 kỳ · ${open.length} chưa giải trình – xem STEP 3B → tab WIP âm treo`);
+  }
   if (res && x.tie) add('15b', 'Đối chiếu FAST 154 / 155 / 2294 / 632 / 511 / 5212 / 5213', 0, x.tie.diffs, x.tie.status === 'PASS' ? 'PASS' : x.tie.status === 'APPROVED' ? 'REVIEW' : x.tie.status === 'NOT ENTERED' ? 'REVIEW' : 'REVIEW', x.tie.status === 'NOT ENTERED' ? 'Chưa nhập số dư FAST' : x.tie.status === 'APPROVED' ? `Chênh lệch đã xác nhận bởi ${x.tie.approval.by}` : x.tie.diffs ? 'Lệch – cần xác nhận trước khi đóng kỳ' : 'Khớp FAST');
   add('16', 'FG History', 'PASS', hg.gate, hg.gate === 'PASS' ? 'PASS' : 'RERUN HISTORY', 'BUILD FG HISTORY sau FIFO');
   const f135 = recon.finalStatus;

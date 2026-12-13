@@ -12,7 +12,7 @@ const app = fs.readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 const phase3 = fs.readFileSync(new URL('../src/views/phase3.js', import.meta.url), 'utf8');
 
 const v = pkg.version;
-ok('package version = 1.15.3', v === '1.15.3');
+ok('package version = 1.16.0', v === '1.16.0');
 ok('APP_VERSION matches package version', cfg.includes(`web ${v}`));
 ok('PWA cache version matches package version', sw.includes(`const VERSION = 'v${v}'`));
 ok('README release header matches package version', readme.includes(`v${v} `));
@@ -93,5 +93,11 @@ ok('STEP 3B BLOCK + HOLD: NO ADJ allowed, gate lets HOLD rows through, checkpoin
 ok('STEP 3B checkpoint 10: decided / all CONTROL rows; NO ADJ is not a difference', fs.readFileSync(new URL('../src/engine/controls.js', import.meta.url), 'utf8').includes("'Vật tư đã có quyết định (APPROVE / HOLD / REVIEW)', rowsC.length, decided"));
 // v1.15.3 STEP 3B checkpoint 18: STEP 4 not run yet is INFO
 ok('STEP 3B checkpoint 18: STEP 4 not run → INFO, not RERUN REQUIRED', fs.readFileSync(new URL('../src/engine/controls.js', import.meta.url), 'utf8').includes("'INFO', 'STEP 4 chưa chạy – STEP 4 sẽ nhận số 3B khi chạy'"));
+// v1.16.0 audit wave A: FOC in the ERP MAP, held negative WIP register, allocation pre-check, checkpoints by number, e2e 3B in CI
+const ctlSrc = fs.readFileSync(new URL('../src/engine/controls.js', import.meta.url), 'utf8');
+const ciSrc = fs.readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+ok('audit wave A: effectiveFoc + negHoldCarry + allocWarnings, 3B checkpoints read by number with hints, e2e-3b in CI',
+  s3bSrc.includes('export function effectiveFoc') && s3bSrc.includes('export function negHoldCarry') && s3bSrc.includes('export function allocWarnings')
+  && ctlSrc.includes("const s = (no) =>") && !ctlSrc.includes('s(17)') && ctlSrc.includes('const HINT_3B') && ciSrc.includes('node test/e2e-3b.mjs'));
 console.log(`\n${total - fail}/${total} v${v} release contracts passed${fail ? `, ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);

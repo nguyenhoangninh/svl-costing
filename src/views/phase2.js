@@ -26,9 +26,10 @@ export function derive(S) {
     let engPosted = 0; for (const v of posted.values()) engPosted += v.amt;
     const balancePass = w.control ? B.balancePassCount(w.control, d.step3) : 0;
     const step4Posted = d.step4 && d.step4.snap ? d.step4.snap.posted3B : null;
-    const buildStale = !!(w.control && w.control.fp && w.control.fp !== B.buildFingerprint(w.input, d.erpMap, d.step2, d.step3, B.basisOf(w), w.focQty));
-    const controls = step3bControls({ erpMap: d.erpMap, period, input: w.input, inputD, engine: w.engine, engDyn, detail: w.detail, control: w.control, reg632: w.reg632, wf, balancePass, step3: d.step3, step4Posted, buildStale });
-    out.d3b = { inputD, engDyn, wf, posted, engPosted, balancePass, controls, buildStale };
+    const buildStale = !!(w.control && w.control.fp && w.control.fp !== B.buildFingerprint(w.input, d.erpMap, d.step2, d.step3, B.basisOf(w), B.effectiveFoc(d.erpMap, w.focQty)));
+    const negHold = B.negHoldRows(d.step3, w.control, d.erpMap, d.negHold, period, w.negNotes);
+    const controls = step3bControls({ erpMap: d.erpMap, period, input: w.input, inputD, engine: w.engine, engDyn, detail: w.detail, control: w.control, reg632: w.reg632, wf, balancePass, step3: d.step3, step4Posted, buildStale, negHold, negHoldFrom: d.negHold ? d.negHold.fromPeriod : '' });
+    out.d3b = { inputD, engDyn, wf, posted, engPosted, balancePass, controls, buildStale, negHold };
   }
   const s4 = d.step4;
   const fl = s4 && !s4.blocked && out.d3b ? F.finalLayer(s4, out.d3b.posted, d.register) : null;
@@ -115,21 +116,48 @@ const tabsHTML = (cur, tabs, attr) => `<div class="tabs" role="tablist">${tabs.m
 
 // ======================= STEP 3B view =======================
 // v1.15.0: materials with PC-M Total Cost = 0 that stopped the last BUILD, and the materials confirmed as FOC
-function focCard(w, edit) {
+function focCard(w, edit, map) {
   const blk = (w.lastBlocked && w.lastBlocked.rows) || [];
-  const conf = Object.entries(w.focQty || {});
-  if (!blk.length && !conf.length) return '';
+  const focAll = B.effectiveFoc(map, w.focQty);
+  // v1.16.0: show the FOC list only for materials of this period's INPUT (the ERP MAP list itself is under the ERP MAP tab)
+  const inKeys = new Set((w.input || []).map((r) => ttxt(r.code).toUpperCase()));
+  const conf = Object.entries(focAll).filter(([k]) => inKeys.has(k) || (w.focQty || {})[k]);
+  const priced = (w.engine && w.engine.focPriced) || [];
+  if (!blk.length && !conf.length && !priced.length) return '';
   const amt = (v) => A.fmtNum(Math.round(v || 0));
   return `${blk.length ? `<div class="alert block b3-foc"><h3 style="margin:0 0 6px">BUILD dừng: ${blk.length} vật tư có tiêu hao trên PC-M nhưng Total Cost = 0</h3>
     <p>Phân bổ đang theo <b>giá trị tiêu hao</b>, nên vật tư có PC-M Total Cost = 0 không có tỷ lệ để chia. Nếu là <b>hàng FOC</b> (không có chi phí), bấm “Xác nhận hàng FOC” – STEP 3B chia điều chỉnh WIP của <b>riêng mã đó theo SL tiêu hao</b>, các vật tư khác vẫn theo giá trị. Nếu không phải FOC, sửa giá xuất trên FAST rồi import lại PC-M.</p>
     <table class="cp"><thead><tr><th>Mã vật tư</th><th>Tên</th><th>ERP</th><th class="r">Dòng PC-M</th><th class="r">SL tiêu hao</th><th class="r">PC-M Total Cost</th><th class="r">Điều chỉnh WIP (VND)</th><th></th></tr></thead><tbody>
     ${blk.map((b) => `<tr><td><b>${esc(b.key)}</b></td><td>${esc(b.desc || '')}</td><td>${esc(b.erp)}</td><td class="r">${A.fmtNum(b.lines)}</td><td class="r">${A.fmtNum(b.qty)}</td><td class="r">${amt(b.amt)}</td><td class="r">${amt(b.wipAmt)}${(b.wipAmt || 0) > 1 ? ' <span class="pill s-review" title="Hàng FOC nhưng điều chỉnh WIP khác 0 – kiểm tra nguồn giá trị (MI-M / Stock Out / tồn đầu)">≠ 0</span>' : ''}</td>
-      <td>${edit && !(w.focQty || {})[b.key] ? `<button class="btn sm" type="button" data-act="3b-foc" data-code="${esc(b.key)}">Xác nhận hàng FOC</button>` : (w.focQty || {})[b.key] ? '<span class="pill s-review">Đã xác nhận – BUILD lại</span>' : ''}</td></tr>`).join('')}
+      <td>${edit && !focAll[b.key] ? `<button class="btn sm" type="button" data-act="3b-foc" data-code="${esc(b.key)}">Xác nhận hàng FOC</button>` : focAll[b.key] ? '<span class="pill s-review">Đã xác nhận – BUILD lại</span>' : ''}</td></tr>`).join('')}
     </tbody></table></div>` : ''}
-  ${conf.length ? `<div class="alert review b3-foc"><b>Hàng FOC đã xác nhận – chia theo SL tiêu hao (${conf.length}):</b>
-    <table class="cp"><thead><tr><th>Mã vật tư</th><th>Tên</th><th class="r">Điều chỉnh WIP (VND)</th><th>Ghi chú</th><th>Người · lúc</th><th></th></tr></thead><tbody>
-    ${conf.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(v.desc || '')}</td><td class="r">${amt(v.wipAmt)}</td><td>${esc(v.note)}</td><td>${esc(v.by || '')} · ${A.fmtTs(v.at)}</td><td>${edit ? `<button class="btn ghost sm" type="button" data-act="3b-foc-undo" data-code="${esc(k)}">Bỏ xác nhận</button>` : ''}</td></tr>`).join('')}
+  ${priced.length ? `<div class="alert review b3-foc-priced"><b>${priced.length} mã đã đánh dấu hàng FOC nhưng kỳ này có PC-M Total Cost &gt; 0.</b> Các mã này đang được chia theo giá trị như vật tư thường. Kiểm tra lại: nếu không còn là hàng FOC, bấm Bỏ xác nhận.
+    <table class="cp"><thead><tr><th>Mã vật tư</th><th>Tên</th><th>ERP</th><th class="r">SL tiêu hao</th><th class="r">PC-M Total Cost</th><th></th></tr></thead><tbody>
+    ${priced.map((p) => `<tr><td><b>${esc(p.key)}</b></td><td>${esc(p.desc || '')}</td><td>${esc(p.erp)}</td><td class="r">${A.fmtNum(p.qty)}</td><td class="r">${amt(p.amt)}</td><td>${edit ? `<button class="btn ghost sm" type="button" data-act="3b-foc-undo" data-code="${esc(p.key)}">Bỏ xác nhận</button>` : ''}</td></tr>`).join('')}
+    </tbody></table></div>` : ''}
+  ${conf.length ? `<div class="alert review b3-foc"><b>Hàng FOC đã xác nhận – chia theo SL tiêu hao (${conf.length}):</b> lưu trong ERP MAP, tự áp dụng cho các kỳ sau khi PC-M Total Cost của mã vẫn = 0.
+    <table class="cp"><thead><tr><th>Mã vật tư</th><th>Tên</th><th>Ghi chú</th><th>Người · lúc</th><th>Phạm vi</th><th></th></tr></thead><tbody>
+    ${conf.map(([k, v]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(v.desc || '')}</td><td>${esc(v.note)}</td><td>${esc(v.by || '')} · ${A.fmtTs(v.at)}</td><td>${v.source === 'MAP' ? '<span class="pill s-pass">ERP MAP – các kỳ sau</span>' : '<span class="pill s-review">Chỉ kỳ này – chuyển vào ERP MAP khi tạo kỳ sau</span>'}</td><td>${edit ? `<button class="btn ghost sm" type="button" data-act="3b-foc-undo" data-code="${esc(k)}">Bỏ xác nhận</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : ''}`;
+}
+
+// v1.16.0 (audit ACC-09): before BUILD, warn about ERP_AMOUNT materials whose ERP has no PC lot this period
+function allocWarnNote(w, D, d) {
+  if (w.control && !D.buildStale) return '';
+  const ws = B.allocWarnings(D.inputD, d.step2);
+  if (!ws.length) return '';
+  const byErp = {}; for (const x of ws) (byErp[x.erp || '?'] = byErp[x.erp || '?'] || []).push(x.key);
+  return `<div class="alert review b3-allocwarn"><b>${ws.length} vật tư không có lô PC cùng hệ ERP trong kỳ</b> – BUILD sẽ báo BLOCK – NO ALLOCATION BASIS cho các mã này. Sau BUILD chọn <b>HOLD</b> (không điều chỉnh), hoặc đổi No-Usage Option sang DIRECT_632, hoặc sửa ERP MAP nếu gán sai hệ.
+    ${Object.entries(byErp).map(([e, ks]) => `<br><span>Hệ ${esc(e)} (${ks.length}):</span> <code>${ks.slice(0, 15).map(esc).join(', ')}${ks.length > 15 ? ` … (+${ks.length - 15})` : ''}</code>`).join('')}</div>`;
+}
+
+// v1.16.0 (audit ACC-07): materials still negative after 3B for several consecutive periods
+function negHoldNote(D) {
+  const rows = D.negHold || [];
+  const open = rows.filter((r) => r.streak >= B.NEG_HOLD_ALERT && !String(r.note || r.prevNote || '').trim());
+  if (!open.length) return '';
+  return `<div class="alert review b3-neghold"><b>${open.length} vật tư WIP âm treo từ ${B.NEG_HOLD_ALERT} kỳ liên tiếp chưa có giải trình.</b> Mở tab <b>WIP âm treo</b> để ghi giải trình theo từng mã.
+    <br><code>${open.slice(0, 15).map((r) => esc(r.code)).join(', ')}${open.length > 15 ? ` … (+${open.length - 15})` : ''}</code></div>`;
 }
 
 // v1.15.1: BLOCK materials can only be held (no adjustment – nothing booked); list them as a warning
@@ -161,12 +189,14 @@ export function view3b(el) {
       <span class="muted">Build ${A.fmtTs(w.control && w.control.builtAt)} · Apply ${A.fmtTs(w.control && w.control.appliedAt)}${w.control && w.control.noAdj ? ` · Đóng không điều chỉnh: ${esc(w.control.noAdj.reason)}` : ''}</span>
     </div>
     ${sync.inSync ? '' : `<div class="alert review">INPUT chưa khớp WIP âm hiện tại: thiếu ${sync.added}, thừa ${sync.removed}, basis khác ${sync.basisDiff}. Bấm “Đồng bộ INPUT với WIP âm” (giữ lựa chọn / lý do đã nhập).</div>`}
-    ${focCard(w, edit0)}
+    ${focCard(w, edit0, d.erpMap)}
     ${blockHoldNote(w)}
+    ${allocWarnNote(w, D, d)}
+    ${negHoldNote(D)}
     <div class="kpis">${A.kpiN('Vật tư INPUT', (w.input || []).length)}${A.kpiN('ACTUAL_USAGE / không tiêu hao', w.engine ? `${w.engine.nUse} / ${w.engine.nNo}` : '—')}${A.kpiN('Dòng DETAIL', (w.detail || []).length)}${A.kpiN('APPROVE / HOLD+REVIEW', `${c.approve} / ${c.holdRev}`)}${A.kpi('WIP điều chỉnh đã post', D.wf.approvedAdj)}${A.kpi('Closing WIP cuối', D.wf.finalClosing, true)}</div>
     <p class="muted">Việc tiếp theo: <b>${esc(c.next)}</b></p>
     <details ${c.status.startsWith('PASS') ? '' : 'open'}><summary>Checkpoint STEP 3B (${esc(c.okText)})</summary>${A.cpTable(c.rows)}</details>
-    ${tabsHTML(tab, [['control', 'CONTROL – duyệt'], ['input', 'INPUT'], ['detail', 'DETAIL'], ['632', 'DIRECT 632'], ['wip', 'WIP cuối kỳ'], ['map', 'ERP MAP']], 'data-tab3b')}
+    ${tabsHTML(tab, [['control', 'CONTROL – duyệt'], ['input', 'INPUT'], ['detail', 'DETAIL'], ['632', 'DIRECT 632'], ['wip', 'WIP cuối kỳ'], ['neg', `WIP âm treo (${(D.negHold || []).length})`], ['map', 'ERP MAP']], 'data-tab3b')}
     <div id="t3b"></div>
   </section>`;
   el.querySelectorAll('[data-tab3b]').forEach((b) => b.addEventListener('click', () => { S.tab3b = b.dataset.tab3b; A.render(); }));
@@ -212,6 +242,20 @@ export function view3b(el) {
     const rows = D.wf.rows.map((r, i) => ({ ...r, name: d.step3.rows[i].name, closingQty: d.step3.rows[i].closingQty, closingAmt: d.step3.rows[i].closingAmt }));
     const cols = [['code', 'Item Code', 120], ['name', 'Item Name', 260], ['erp', 'ERP', 50], ['erpSource', 'ERP Source', 120], ['rule', 'Adj Rule', 110], ['closingQty', 'ERP Closing Qty', 120, 'qty'], ['closingAmt', 'ERP Closing Amount', 140, 'num'], ['adjQty', 'Direct Adj Qty', 110, 'qty'], ['adjAmt', 'Direct Adj Amount', 130, 'num'], ['finalQty', 'Final Closing Qty', 120, 'qty'], ['finalAmt', 'Final Closing Amount', 140, 'num'], ['postedPC', 'Posted to PC', 120, 'num'], ['method', 'Method', 110], ['status', 'Status', 150, 'status']].map(([key, label, width, type]) => ({ key, label, width, type }));
     A.mountTable(box, { columns: cols, rows, filterKey: 'status', height: 520, totals: ['closingAmt', 'adjAmt', 'finalAmt', 'postedPC'], onExport: A.exportTable('03_WIP_FINAL', cols) });
+  } else if (tab === 'neg') {
+    const rows = (D.negHold || []).map((r) => ({ ...r, note: r.note || '' }));
+    const from = d.negHold && d.negHold.fromPeriod;
+    box.innerHTML = `<p class="muted">Vật tư còn WIP âm sau STEP 3B (không điều chỉnh). Số kỳ liên tiếp tính từ danh sách kỳ trước ${from ? `(${esc(from)})` : '– kỳ này chưa có số liệu kỳ trước, bắt đầu theo dõi từ kỳ này'}. Treo từ ${B.NEG_HOLD_ALERT} kỳ liên tiếp cần ghi giải trình; giải trình chuyển sang kỳ sau.</p><div id="tneg"></div>`;
+    const cols = [{ key: 'code', label: 'Material Code', width: 120 }, { key: 'name', label: 'Material Name', width: 240 }, { key: 'erp', label: 'ERP', width: 50 }, { key: 'qty', label: 'Final Closing Qty', type: 'qty', width: 120 }, { key: 'amt', label: 'Final Closing Amount', type: 'num', width: 140 },
+      { key: 'streak', label: 'Số kỳ treo liên tiếp', type: 'int', width: 110 }, { key: 'firstPeriod', label: 'Treo từ kỳ', width: 100 }, { key: 'note', label: 'Giải trình kỳ này', width: 260, editable: true }, { key: 'prevNote', label: 'Giải trình kỳ trước', width: 240 }];
+    A.mountTable(box.querySelector('#tneg'), { columns: cols, rows, height: 520, totals: ['amt'], onExport: A.exportTable('03_WIP_NEG_HOLD', cols),
+      onEdit: !edit ? undefined : (row, key, val) => {
+        if (key !== 'note') return;
+        const wa = S.d.wipadj || (S.d.wipadj = { input: [] }); wa.negNotes = wa.negNotes || {};
+        const v = ttxt(val);
+        if (v) wa.negNotes[row.code] = { note: v, by: A.who(), at: new Date().toISOString() }; else delete wa.negNotes[row.code];
+        A.audit('STEP 3B - GIẢI TRÌNH WIP ÂM TREO', `${row.code} · ${v || '(xoá)'}`); A.markDirty('wipadj', 'audit');
+      } });
   } else if (tab === 'map') {
     const rows = (d.erpMap && d.erpMap.rows) || [];
     box.innerHTML = `<p class="muted">Bảng sở hữu ERP của vật tư là dữ liệu gốc, chuyển sang kỳ sau. Chỉ sửa cột User ERP Override khi cần (T / S / O). ERP UNKNOWN sẽ chặn STEP 3B.</p><div id="tmap"></div>`;
@@ -230,19 +274,26 @@ export function do3bFoc(code) {
   const amt = Math.round(b.wipAmt || 0);
   const note = (prompt(`Xác nhận ${key}${b.desc ? ` – ${b.desc}` : ''} là HÀNG FOC (không có chi phí, PC-M Total Cost = 0)?\n\n• PC-M: ${b.lines || '?'} dòng, SL tiêu hao ${A.fmtNum(b.qty || 0)} – Total Cost = 0\n• Điều chỉnh WIP của mã này: ${A.fmtNum(amt)} VND${amt > 1 ? ' – LƯU Ý: khác 0 dù là hàng FOC, sẽ chia vào các lô PC theo SL tiêu hao' : ''}\n\nXác nhận thì STEP 3B chia điều chỉnh WIP của RIÊNG mã này theo SL tiêu hao (các vật tư khác vẫn theo giá trị).\nGhi chú (bắt buộc, ≥ 5 ký tự):`, 'Hàng FOC – không có chi phí') || '').trim();
   if (note.length < 5) { A.toast('Chưa xác nhận – cần ghi chú ít nhất 5 ký tự.', 'info'); return; }
-  w.focQty = w.focQty || {};
-  w.focQty[key] = { by: A.who(), at: new Date().toISOString(), note, qty: b.qty || 0, lines: b.lines || 0, wipAmt: b.wipAmt || 0, erp: b.erp || '', desc: b.desc || '' };
-  A.audit('STEP 3B - FOC CONFIRM', `${key} · ${note} · WIP ${amt} VND · PC-M ${b.lines || '?'} dòng`);
-  A.markDirty('wipadj', 'audit');
+  // v1.16.0 (audit ACC-08): the FOC flag is master data – stored on the ERP MAP row, carried to the next periods
+  const at = new Date().toISOString();
+  let mr = ((S.d.erpMap && S.d.erpMap.rows) || []).find((r) => ttxt(r.code).toUpperCase() === key);
+  // a BUILD that stopped did not save the refreshed ERP MAP: refresh it now so the flag lands on the material's row
+  if (!mr && S.d.step3) { S.d.erpMap = B.refreshErpMap(S.d.erpMap || { rows: [] }, S.d.step3, S.d.datasets, S.period).map; mr = S.d.erpMap.rows.find((r) => ttxt(r.code).toUpperCase() === key); }
+  if (mr) Object.assign(mr, { foc: 'Y', focBy: A.who(), focAt: at, focNote: note });
+  else { w.focQty = w.focQty || {}; w.focQty[key] = { by: A.who(), at, note, qty: b.qty || 0, lines: b.lines || 0, wipAmt: b.wipAmt || 0, erp: b.erp || '', desc: b.desc || '' }; }
+  A.audit('STEP 3B - FOC CONFIRM', `${key} · ${note} · WIP ${amt} VND · PC-M ${b.lines || '?'} dòng · ${mr ? 'ERP MAP' : 'kỳ này'}`);
+  A.markDirty('wipadj', 'erpMap', 'audit');
   A.toast(`Đã xác nhận ${key} là hàng FOC. Bấm 1 · BUILD / REFRESH để chạy lại.`, 'review');
 }
 export function do3bFocUndo(code) {
   if (!A.guardEdit()) return;
-  const S = A.S; const w = S.d.wipadj; const key = ttxt(code).toUpperCase();
-  if (!w || !w.focQty || !w.focQty[key]) return;
+  const S = A.S; const w = S.d.wipadj || {}; const key = ttxt(code).toUpperCase();
+  const mr = ((S.d.erpMap && S.d.erpMap.rows) || []).find((r) => ttxt(r.code).toUpperCase() === key && ttxt(r.foc).toUpperCase() === 'Y');
+  if (!mr && !(w.focQty || {})[key]) return;
   if (!confirm(`Bỏ xác nhận hàng FOC cho ${key}? BUILD lần sau sẽ lại dừng nếu PC-M Total Cost của mã này vẫn = 0.`)) return;
-  delete w.focQty[key];
-  A.audit('STEP 3B - FOC UNDO', key); A.markDirty('wipadj', 'audit');
+  if (mr) Object.assign(mr, { foc: '', focBy: '', focAt: '', focNote: '' });
+  if (w.focQty) delete w.focQty[key];
+  A.audit('STEP 3B - FOC UNDO', key); A.markDirty('wipadj', 'erpMap', 'audit');
   A.toast(`Đã bỏ xác nhận FOC cho ${key}. Chạy lại BUILD.`, 'info');
 }
 
@@ -252,7 +303,8 @@ export function do3bSync() {
   w.input = B.writeInput(w.input, S.d.step3, (w.input || []).length > 0);
   A.audit('3B INPUT SYNC', `+${before.added} / −${before.removed} / basis khác ${before.basisDiff} → ${w.input.length} vật tư`);
   A.markDirty('wipadj', 'audit');
-  A.toast(`INPUT đã đồng bộ: ${w.input.length} vật tư WIP âm.`, 'pass');
+  const ws = B.allocWarnings(B.deriveInput(w.input, S.d.erpMap, S.d.step3, S.period), S.d.step2);
+  A.toast(`INPUT đã đồng bộ: ${w.input.length} vật tư WIP âm.${ws.length ? ` Cảnh báo: ${ws.length} vật tư không có lô PC cùng hệ ERP – BUILD sẽ báo BLOCK, xem hộp cảnh báo.` : ''}`, ws.length ? 'review' : 'pass');
 }
 export function do3bBuild() {
   const S = A.S; const w = S.d.wipadj || (S.d.wipadj = { input: [] });
@@ -277,7 +329,7 @@ export function do3bApply() {
   const S = A.S; const w = S.d.wipadj;
   if (!w || !w.control) { A.toast('Chưa BUILD.', 'block'); return; }
   if (!w.control.builtAt || w.control.builtAt < S.d.step3.runAt) { A.toast('CONTROL cũ hơn STEP 3. Chạy 1 BUILD / REFRESH trước.', 'block'); return; }
-  if (w.control.fp && w.control.fp !== B.buildFingerprint(w.input, S.d.erpMap, S.d.step2, S.d.step3, B.basisOf(w), w.focQty)) { A.toast('STOPPED: INPUT hoặc ERP map đã thay đổi sau lần BUILD mà người duyệt đã xem. Chạy 1 · BUILD / REFRESH rồi duyệt lại.', 'block'); return; }
+  if (w.control.fp && w.control.fp !== B.buildFingerprint(w.input, S.d.erpMap, S.d.step2, S.d.step3, B.basisOf(w), B.effectiveFoc(S.d.erpMap, w.focQty))) { A.toast('STOPPED: INPUT hoặc ERP map đã thay đổi sau lần BUILD mà người duyệt đã xem. Chạy 1 · BUILD / REFRESH rồi duyệt lại.', 'block'); return; }
   let res = B.applyControl(w.control, S.d.step3, '');
   if (res.mode === 'NEED_REASON') {
     const prev = w.control.noAdj ? w.control.noAdj.reason : '';
@@ -748,7 +800,20 @@ function doStep4Silent(S) {
 /** Data carried into the next period. */
 export function carryForward(prev, newPeriod) {
   const out = {};
-  if (prev.erpMap) out.erpMap = { period: newPeriod, rows: prev.erpMap.rows };
+  if (prev.erpMap) {
+    // v1.16.0 (audit ACC-08): copy the rows (never share the previous period's objects) and move FOC confirmations made
+    // in the previous period's 3B data (before v1.16.0) into the ERP MAP, so they apply to the new period
+    const rows = prev.erpMap.rows.map((r) => ({ ...r }));
+    const pf = (prev.wipadj && prev.wipadj.focQty) || {};
+    for (const [key, v] of Object.entries(pf)) {
+      const r = rows.find((x) => ttxt(x.code).toUpperCase() === key);
+      if (r && ttxt(r.foc).toUpperCase() !== 'Y') Object.assign(r, { foc: 'Y', focBy: v.by || '', focAt: v.at || '', focNote: v.note || '' });
+    }
+    out.erpMap = { period: newPeriod, rows };
+  }
+  // v1.16.0 (audit ACC-07): materials still negative after the previous period's 3B, with their streak and explanations
+  const nh = B.negHoldCarry(prev);
+  if (nh) out.negHold = nh;
   if (prev.salesDB) out.salesDB = prev.salesDB;
   if (prev.returnsDB) out.returnsDB = prev.returnsDB;
   if (prev.soPrice) out.soPrice = prev.soPrice.map((r) => ({ ...r, check: '' }));
@@ -758,5 +823,5 @@ export function carryForward(prev, newPeriod) {
   return out;
 }
 
-export const PHASE2_BLOBS = ['erpMap', 'wipadj', 'salesImport', 'salesDB', 'returnsImport', 'returnsDB', 'soPrice', 'manualPrice', 'pm', 'gl', 'directAdj', 'directPreparedBy', 'directApproval', 'step4', 'lotCheck', 'lotParams', 'fgRef'];
+export const PHASE2_BLOBS = ['erpMap', 'wipadj', 'negHold', 'salesImport', 'salesDB', 'returnsImport', 'returnsDB', 'soPrice', 'manualPrice', 'pm', 'gl', 'directAdj', 'directPreparedBy', 'directApproval', 'step4', 'lotCheck', 'lotParams', 'fgRef'];
 export { RW_FIELDS, F, B };
