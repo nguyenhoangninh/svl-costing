@@ -12,7 +12,7 @@ const app = fs.readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 const phase3 = fs.readFileSync(new URL('../src/views/phase3.js', import.meta.url), 'utf8');
 
 const v = pkg.version;
-ok('package version = 1.15.2', v === '1.15.2');
+ok('package version = 1.15.3', v === '1.15.3');
 ok('APP_VERSION matches package version', cfg.includes(`web ${v}`));
 ok('PWA cache version matches package version', sw.includes(`const VERSION = 'v${v}'`));
 ok('README release header matches package version', readme.includes(`v${v} `));
@@ -91,5 +91,7 @@ ok('STEP 3B FOC confirmation: engine lifts only confirmed keys, fingerprint incl
 ok('STEP 3B BLOCK + HOLD: NO ADJ allowed, gate lets HOLD rows through, checkpoints REVIEW - HOLD', s3bSrc.includes("utxt(r.status) !== 'PASS' && utxt(r.decision) !== 'HOLD'") && s3bSrc.includes('nBlockHeld') && fs.readFileSync(new URL('../src/engine/controls.js', import.meta.url), 'utf8').includes("'REVIEW - HOLD'"));
 // v1.15.2 STEP 3B checkpoint 10 counts decided rows over all CONTROL rows
 ok('STEP 3B checkpoint 10: decided / all CONTROL rows; NO ADJ is not a difference', fs.readFileSync(new URL('../src/engine/controls.js', import.meta.url), 'utf8').includes("'Vật tư đã có quyết định (APPROVE / HOLD / REVIEW)', rowsC.length, decided"));
+// v1.15.3 STEP 3B checkpoint 18: STEP 4 not run yet is INFO
+ok('STEP 3B checkpoint 18: STEP 4 not run → INFO, not RERUN REQUIRED', fs.readFileSync(new URL('../src/engine/controls.js', import.meta.url), 'utf8').includes("'INFO', 'STEP 4 chưa chạy – STEP 4 sẽ nhận số 3B khi chạy'"));
 console.log(`\n${total - fail}/${total} v${v} release contracts passed${fail ? `, ${fail} FAILED` : ''}`);
 process.exit(fail ? 1 : 0);
