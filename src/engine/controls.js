@@ -238,24 +238,60 @@ export function step3bControls(x) {
   const zv = (engine && engine.zeroValue) || [];
   if (engine) rows.push(cp('22', 'Vật tư giá trị 0 (PC-M & WIP = 0 VND) chia theo SL', 'INFO', zv.length, '', 'INFO', zv.length ? `Ghi sổ 0 VND: ${zv.map((z) => `${z.key} (${z.erp})`).join(', ')}` : 'Không có'));
   if (x.erpMap) rows.push(cp('21', 'ERP map: vật tư đổi hệ ERP cần xác nhận', 0, erpChanged, erpChanged, erpChanged ? 'REVIEW' : 'PASS', 'Refresh ERP MAP → cột Review = ERP CHANGED → đặt User ERP Override'));
+  // v1.16.0 (audit ACC-07): materials held negative for NEG_HOLD_ALERT consecutive periods or more need an explanation
+  if (x.negHold) {
+    const long = x.negHold.filter((r) => r.streak >= 3);
+    const open = long.filter((r) => !String(r.note || r.prevNote || '').trim());
+    rows.push(cp('23', 'WIP âm treo từ 3 kỳ liên tiếp chưa giải trình', 0, open.length, open.length, open.length ? 'REVIEW' : 'PASS',
+      x.negHoldFrom ? `Treo ≥ 3 kỳ: ${long.length} mã · giải trình ở bảng WIP âm treo` : 'Chưa có số liệu kỳ trước (bắt đầu theo dõi từ kỳ này)'));
+  }
+  for (const r of rows) r.hint = HINT_3B[r.no] || '';
   const o = overall(rows, '', '');
-  const s = (i) => rows[i].status;
+  // v1.16.0 (audit CTL-01): read checkpoints by number, never by position in the list
+  const s = (no) => { const r = rows.find((x) => x.no === no); return r ? r.status : 'PASS'; };
   let next;
-  if (s(19) === 'NOT RUN') next = 'Chạy 1 BUILD / REFRESH';
-  else if (s(3) !== 'PASS') next = 'Chạy 1 BUILD (tự dựng lại ENGINE)';
-  else if (s(0) !== 'PASS' || s(1) !== 'PASS' || s(2) === 'BLOCK') next = 'Sửa INPUT';
-  else if (s(4) !== 'PASS' || s(19) === 'RERUN BUILD') next = 'Chạy 1 BUILD / REFRESH';
-  else if ([5, 6, 7, 8].some((i) => s(i) === 'BLOCK')) next = 'Xử lý BLOCK trong CONTROL (sửa nguyên nhân rồi BUILD lại, hoặc HOLD – không điều chỉnh)';
-  else if (s(5) !== 'PASS' && s(5) !== 'REVIEW - HOLD') next = 'Chạy 1 BUILD / REFRESH';
-  else if (s(9) === 'REVIEW - DECISION MISSING') next = 'Người duyệt: APPROVE / HOLD trong CONTROL';
-  else if (s(10) !== 'PASS' || s(11) !== 'PASS' || s(19) === 'RERUN APPLY') next = 'Chạy 2 APPLY & SYNC';
-  else if ([12, 13, 14, 15].some((i) => s(i) !== 'PASS')) next = 'Kiểm tra cầu nối posting (13-16)';
-  else if (s(17) !== 'PASS' && s(17) !== 'INFO') next = 'Chạy lại STEP 4 (STEP 4 đang dùng số 3B cũ)';
-  else if (s(17) === 'INFO') next = 'Chạy STEP 4';
-  else if (s(16) !== 'PASS' || s(18) !== 'PASS') next = approve === 0 ? 'HOLD – không điều chỉnh WIP. Chạy STEP 4' : 'Xem lại WIP âm còn lại / sổ 632';
+  if (s('20') === 'NOT RUN') next = 'Chạy 1 BUILD / REFRESH';
+  else if (s('04') !== 'PASS') next = 'Chạy 1 BUILD (tự dựng lại ENGINE)';
+  else if (s('01') !== 'PASS' || s('02') !== 'PASS' || s('03') === 'BLOCK') next = 'Sửa INPUT';
+  else if (s('05') !== 'PASS' || s('20') === 'RERUN BUILD') next = 'Chạy 1 BUILD / REFRESH';
+  else if (['06', '07', '08', '09'].some((n) => s(n) === 'BLOCK')) next = 'Xử lý BLOCK trong CONTROL (sửa nguyên nhân rồi BUILD lại, hoặc HOLD – không điều chỉnh)';
+  else if (s('06') !== 'PASS' && s('06') !== 'REVIEW - HOLD') next = 'Chạy 1 BUILD / REFRESH';
+  else if (s('10') === 'REVIEW - DECISION MISSING') next = 'Người duyệt: APPROVE / HOLD trong CONTROL';
+  else if (s('11') !== 'PASS' || s('12') !== 'PASS' || s('20') === 'RERUN APPLY') next = 'Chạy 2 APPLY & SYNC';
+  else if (['13', '14', '15', '16'].some((n) => s(n) !== 'PASS')) next = 'Kiểm tra cầu nối posting (13-16)';
+  else if (s('18') !== 'PASS' && s('18') !== 'INFO') next = 'Chạy lại STEP 4 (STEP 4 đang dùng số 3B cũ)';
+  else if (s('18') === 'INFO') next = 'Chạy STEP 4';
+  else if (s('17') !== 'PASS' || s('19') !== 'PASS') next = approve === 0 ? 'HOLD – không điều chỉnh WIP. Chạy STEP 4' : 'Xem lại WIP âm còn lại / sổ 632';
   else next = 'Chạy STEP 4';
   return { rows, okText: o.okText, status: o.status, next, approve, holdRev };
 }
+
+/** v1.16.0 (audit CTL-01): when each STEP 3B checkpoint passes, warns and stops – shown as the checkpoint's tooltip. */
+const HINT_3B = {
+  '01': 'PASS: INPUT cùng kỳ báo cáo · Chặn: khác kỳ',
+  '02': 'PASS: có vật tư WIP âm trong INPUT · Chưa chạy: INPUT trống',
+  '03': 'PASS: không dòng INPUT nào BLOCK · Cảnh báo (REVIEW - HOLD): dòng BLOCK đã HOLD · Chặn: dòng BLOCK chưa HOLD',
+  '04': 'PASS: ENGINE dựng cho kỳ này · Chạy lại: ENGINE cũ hoặc chưa có',
+  '05': 'PASS: có dòng DETAIL · Chạy lại: chưa BUILD',
+  '06': 'PASS: không dòng DETAIL nào BLOCK · Cảnh báo (REVIEW - HOLD): BLOCK đã HOLD · Chặn: BLOCK chưa HOLD',
+  '07': 'PASS: mọi vật tư INPUT có CONTROL PASS · Cảnh báo: còn vật tư chưa PASS hoặc BLOCK đã HOLD · Chặn: BLOCK chưa HOLD',
+  '08': 'PASS: tỷ lệ phân bổ mỗi vật tư = 100% · Cảnh báo (REVIEW - HOLD): lệch nhưng đã HOLD · Chặn: lệch chưa HOLD',
+  '09': 'PASS: điều chỉnh làm giảm |WIP ERP| ở mọi vật tư · Cảnh báo: có vật tư điều chỉnh sai chiều',
+  '10': 'PASS: mọi vật tư đã có quyết định (APPROVE / HOLD) · Cảnh báo: còn dòng trống hoặc để REVIEW',
+  '11': 'PASS: không còn dòng APPROVE chờ APPLY · Chạy lại: bấm 2 APPLY & SYNC',
+  '12': 'PASS: số dòng đã post = số APPROVE · Kiểm tra: lệch posting · Chạy lại: chưa APPLY',
+  '13': 'PASS: vế WIP + vế PC = 0 · Kiểm tra: lệch',
+  '14': 'PASS: WIP_ALLOCATION khớp vế WIP CONTROL · Kiểm tra: lệch',
+  '15': 'PASS: số vào PC-P khớp vế PC CONTROL · Chặn: lệch',
+  '16': 'PASS: WIP cuối = Closing ERP + điều chỉnh · Kiểm tra: lệch',
+  '17': 'PASS: không còn vật tư WIP âm · Cảnh báo: còn WIP âm (ví dụ do HOLD)',
+  '18': 'PASS: STEP 4 đã nhận đúng số 3B · Thông tin: STEP 4 chưa chạy · Chạy lại: STEP 4 dùng số 3B cũ',
+  '19': 'PASS: không còn dòng DIRECT_632 chờ ghi sổ · Cảnh báo: còn dòng chờ ghi trên FAST',
+  '20': 'PASS / CURRENT: BUILD sau STEP 3, APPLY sau BUILD · Chạy lại: BUILD hoặc APPLY cũ',
+  '21': 'PASS: không vật tư nào đổi hệ ERP · Cảnh báo: cần xác nhận ERP Override',
+  '22': 'Thông tin: vật tư giá trị 0 chia theo SL, ghi sổ 0 VND',
+  '23': 'PASS: không mã nào treo WIP âm từ 3 kỳ mà thiếu giải trình · Cảnh báo: có mã cần giải trình (tab WIP âm treo)',
+};
 
 /** STEP 4 checkpoints (00_CONTROL_CENTER rows 101-114). */
 export function step4Controls(x) {

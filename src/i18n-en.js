@@ -1,6 +1,26 @@
 // v1.14.59: English UI strings. Keys are the Vietnamese text as rendered (trimmed, single spaces), numbers replaced by {#}.
 // Generated from a crawl of every screen and tab; values keep {#} in the same order.
 export const EN = {
+"{#} vật tư không có lô PC cùng hệ ERP trong kỳ": "{#} materials have no PC lot in the same ERP system this period",
+"(không điều chỉnh), hoặc đổi No-Usage Option sang DIRECT_{#}, hoặc sửa ERP MAP nếu gán sai hệ.": "(no adjustment), or change No-Usage Option to DIRECT_{#}, or fix the ERP MAP if the system is wrong.",
+"{#} vật tư WIP âm treo từ {#} kỳ liên tiếp chưa có giải trình.": "{#} materials have been held with negative WIP for {#} consecutive periods without an explanation.",
+"WIP âm treo ({#})": "Held negative WIP ({#})",
+"{#} mã đã đánh dấu hàng FOC nhưng kỳ này có PC-M Total Cost > {#}.": "{#} codes are flagged FOC but have PC-M Total Cost > {#} this period.",
+"lưu trong ERP MAP, tự áp dụng cho các kỳ sau khi PC-M Total Cost của mã vẫn = {#}.": "stored in the ERP MAP, applied automatically in later periods while the code's PC-M Total Cost stays {#}.",
+"WIP âm treo từ {#} kỳ liên tiếp chưa giải trình": "Negative WIP held {#}+ consecutive periods without explanation",
+"Treo ≥ {#} kỳ: {#} mã · giải trình ở bảng WIP âm treo": "Held ≥ {#} periods: {#} codes · explain in the held negative WIP table",
+"{#}B · WIP âm còn treo sau điều chỉnh": "{#}B · Negative WIP still held after adjustment",
+"PASS: tỷ lệ phân bổ mỗi vật tư = {#}% · Cảnh báo (REVIEW - HOLD): lệch nhưng đã HOLD · Chặn: lệch chưa HOLD": "PASS: every material's allocation share = {#}% · Warning (REVIEW - HOLD): off but on HOLD · Stop: off and not on HOLD",
+"PASS: không còn dòng APPROVE chờ APPLY · Chạy lại: bấm {#} APPLY & SYNC": "PASS: no APPROVE row waiting for APPLY · Rerun: click {#} APPLY & SYNC",
+"PASS: vế WIP + vế PC = {#} · Kiểm tra: lệch": "PASS: WIP side + PC side = {#} · Check: difference",
+"PASS: STEP {#} đã nhận đúng số {#}B · Thông tin: STEP {#} chưa chạy · Chạy lại: STEP {#} dùng số {#}B cũ": "PASS: STEP {#} took the current {#}B amount · Info: STEP {#} not run yet · Rerun: STEP {#} uses an old {#}B amount",
+"PASS: không còn dòng DIRECT_{#} chờ ghi sổ · Cảnh báo: còn dòng chờ ghi trên FAST": "PASS: no DIRECT_{#} row waiting to be booked · Warning: rows waiting to be booked in FAST",
+"PASS / CURRENT: BUILD sau STEP {#}, APPLY sau BUILD · Chạy lại: BUILD hoặc APPLY cũ": "PASS / CURRENT: BUILD after STEP {#}, APPLY after BUILD · Rerun: BUILD or APPLY outdated",
+"Thông tin: vật tư giá trị {#} chia theo SL, ghi sổ {#} VND": "Info: materials worth {#} split by qty, {#} VND booked",
+"PASS: không mã nào treo WIP âm từ {#} kỳ mà thiếu giải trình · Cảnh báo: có mã cần giải trình (tab WIP âm treo)": "PASS: no code held negative for {#}+ periods without explanation · Warning: codes need an explanation (Held negative WIP tab)",
+"{#} vật tư BLOCK – không có cơ sở phân bổ / chưa hợp lệ.": "{#} BLOCK materials – no allocation basis / not valid.",
+"Đã HOLD ({#}):": "On HOLD ({#}):",
+"Chưa HOLD ({#}):": "Not on HOLD ({#}):",
 // v1.14.77: STEP 3 follows the consumption lines and the latest STEP 2 run
 "WIP chưa khớp STEP 2 hiện tại.": "WIP does not match the current STEP 2 yet.",
 "Danh sách tiêu hao hoặc STEP 2 đã đổi sau lần chạy STEP 3 gần nhất.": "The consumption list or STEP 2 changed after the latest STEP 3 run.",
@@ -3025,13 +3045,39 @@ export const SRC_EXACT = {
 "Vật tư giá trị 0 (PC-M & WIP = 0 VND) – chia theo SL, ghi sổ 0 VND": "Zero-value materials (PC-M & WIP = 0 VND) – split by qty, posted 0 VND",
 "Phân bổ đang theo giá trị tiêu hao, nên vật tư có PC-M Total Cost = 0 không có tỷ lệ để chia. Nếu là hàng FOC (không có chi phí), bấm “Xác nhận hàng FOC” – STEP 3B chia điều chỉnh WIP của riêng mã đó theo SL tiêu hao, các vật tư khác vẫn theo giá trị. Nếu không phải FOC, sửa giá xuất trên FAST rồi import lại PC-M.": "Allocation is by consumed value, so a material with PC-M Total Cost = 0 has no share to split by. If it is an FOC item (no cost), click “Confirm FOC item” – STEP 3B splits the WIP adjustment of that code only by consumed qty; other materials stay by value. If it is not FOC, fix the issue price in FAST and re-import PC-M.",
 "Xác nhận hàng FOC": "Confirm FOC item",
+"– BUILD sẽ báo BLOCK – NO ALLOCATION BASIS cho các mã này. Sau BUILD chọn": "– BUILD will report BLOCK – NO ALLOCATION BASIS for these codes. After BUILD choose",
+"Mở tab": "Open the tab",
+"WIP âm treo": "Held negative WIP",
+"để ghi giải trình theo từng mã.": "to record an explanation per code.",
+"– kỳ này chưa có số liệu kỳ trước, bắt đầu theo dõi từ kỳ này": "– no previous-period data yet, tracking starts this period",
+"Số kỳ treo liên tiếp": "Consecutive periods held",
+"Treo từ kỳ": "Held since",
+"Giải trình kỳ này": "Explanation this period",
+"Giải trình kỳ trước": "Previous explanation",
+"Các mã này đang được chia theo giá trị như vật tư thường. Kiểm tra lại: nếu không còn là hàng FOC, bấm Bỏ xác nhận.": "These codes are allocated by value like other materials. Check them: if they are no longer FOC, click Remove confirmation.",
+"Phạm vi": "Scope",
+"ERP MAP – các kỳ sau": "ERP MAP – later periods",
+"Chỉ kỳ này – chuyển vào ERP MAP khi tạo kỳ sau": "This period only – moved to the ERP MAP when the next period is created",
+"Chưa có số liệu kỳ trước (bắt đầu theo dõi từ kỳ này)": "No previous-period data (tracking starts this period)",
+"PASS: INPUT cùng kỳ báo cáo · Chặn: khác kỳ": "PASS: INPUT is for the reporting period · Stop: another period",
+"PASS: có vật tư WIP âm trong INPUT · Chưa chạy: INPUT trống": "PASS: INPUT has negative-WIP materials · Not run: INPUT empty",
+"PASS: không dòng INPUT nào BLOCK · Cảnh báo (REVIEW - HOLD): dòng BLOCK đã HOLD · Chặn: dòng BLOCK chưa HOLD": "PASS: no INPUT row BLOCKED · Warning (REVIEW - HOLD): BLOCK rows on HOLD · Stop: BLOCK rows not on HOLD",
+"PASS: ENGINE dựng cho kỳ này · Chạy lại: ENGINE cũ hoặc chưa có": "PASS: ENGINE built for this period · Rerun: ENGINE old or missing",
+"PASS: có dòng DETAIL · Chạy lại: chưa BUILD": "PASS: DETAIL rows exist · Rerun: not built yet",
+"PASS: không dòng DETAIL nào BLOCK · Cảnh báo (REVIEW - HOLD): BLOCK đã HOLD · Chặn: BLOCK chưa HOLD": "PASS: no DETAIL row BLOCKED · Warning (REVIEW - HOLD): BLOCK on HOLD · Stop: BLOCK not on HOLD",
+"PASS: mọi vật tư INPUT có CONTROL PASS · Cảnh báo: còn vật tư chưa PASS hoặc BLOCK đã HOLD · Chặn: BLOCK chưa HOLD": "PASS: every INPUT material has CONTROL PASS · Warning: materials not PASS or BLOCK on HOLD · Stop: BLOCK not on HOLD",
+"PASS: điều chỉnh làm giảm |WIP ERP| ở mọi vật tư · Cảnh báo: có vật tư điều chỉnh sai chiều": "PASS: every adjustment reduces |ERP WIP| · Warning: an adjustment goes the wrong way",
+"PASS: mọi vật tư đã có quyết định (APPROVE / HOLD) · Cảnh báo: còn dòng trống hoặc để REVIEW": "PASS: every material has a decision (APPROVE / HOLD) · Warning: blank rows or rows left on REVIEW",
+"PASS: số dòng đã post = số APPROVE · Kiểm tra: lệch posting · Chạy lại: chưa APPLY": "PASS: posted rows = APPROVE rows · Check: posting difference · Rerun: not applied",
+"PASS: WIP_ALLOCATION khớp vế WIP CONTROL · Kiểm tra: lệch": "PASS: WIP_ALLOCATION matches the CONTROL WIP side · Check: difference",
+"PASS: số vào PC-P khớp vế PC CONTROL · Chặn: lệch": "PASS: amount into PC-P matches the CONTROL PC side · Stop: difference",
+"PASS: WIP cuối = Closing ERP + điều chỉnh · Kiểm tra: lệch": "PASS: final WIP = ERP closing + adjustment · Check: difference",
+"PASS: không còn vật tư WIP âm · Cảnh báo: còn WIP âm (ví dụ do HOLD)": "PASS: no negative WIP left · Warning: negative WIP remains (e.g. on HOLD)",
+"PASS: không vật tư nào đổi hệ ERP · Cảnh báo: cần xác nhận ERP Override": "PASS: no material changed ERP system · Warning: confirm with ERP Override",
 "STEP 4 chưa chạy – STEP 4 sẽ nhận số 3B khi chạy": "STEP 4 not run yet – STEP 4 takes the 3B amount when it runs",
 "Chạy lại STEP 4 (STEP 4 đang dùng số 3B cũ)": "Run STEP 4 again (STEP 4 uses an old 3B amount)",
-"{#} vật tư BLOCK – không có cơ sở phân bổ / chưa hợp lệ.": "{#} BLOCK materials – no allocation basis / not valid.",
 "Vật tư BLOCK không thể APPROVE; chọn": "BLOCK materials cannot be APPROVED; choose",
 "(không điều chỉnh – không ghi sổ, WIP âm giữ nguyên) rồi 2 · APPLY & SYNC, hoặc sửa nguyên nhân rồi BUILD lại.": "(no adjustment – nothing booked, negative WIP stays) then 2 · APPLY & SYNC, or fix the cause and BUILD again.",
-"Đã HOLD ({#}):": "On HOLD ({#}):",
-"Chưa HOLD ({#}):": "Not on HOLD ({#}):",
 "Đã xác nhận – BUILD lại": "Confirmed – BUILD again",
 "Bỏ xác nhận": "Remove confirmation",
 "Dòng PC-M": "PC-M lines",
@@ -4018,6 +4064,22 @@ export const SRC_WILD = [
 [
 "STEP 3B đã đóng kỳ, không điều chỉnh WIP. Cảnh báo: {*} vật tư BLOCK được HOLD (không ghi sổ) – WIP âm của các mã này giữ nguyên.",
 "STEP 3B closed with no WIP adjustment. Warning: {*} BLOCK materials put on HOLD (nothing booked) – their negative WIP stays."
+],
+[
+"Hệ {*} ({*}):",
+"System {*} ({*}):"
+],
+[
+"Vật tư còn WIP âm sau STEP 3B (không điều chỉnh). Số kỳ liên tiếp tính từ danh sách kỳ trước {*}. Treo từ {*} kỳ liên tiếp cần ghi giải trình; giải trình chuyển sang kỳ sau.",
+"Materials still negative after STEP 3B (no adjustment). Consecutive periods are counted from the previous period's list {*}. From {*} consecutive periods an explanation is needed; explanations carry to the next period."
+],
+[
+"INPUT đã đồng bộ: {*} vật tư WIP âm. Cảnh báo: {*} vật tư không có lô PC cùng hệ ERP – BUILD sẽ báo BLOCK, xem hộp cảnh báo.",
+"INPUT synced: {*} negative-WIP materials. Warning: {*} materials have no PC lot in the same ERP system – BUILD will report BLOCK, see the warning box."
+],
+[
+"{*} VND · {*} mã treo từ 3 kỳ · {*} chưa giải trình – xem STEP 3B → tab WIP âm treo",
+"{*} VND · {*} codes held 3+ periods · {*} without explanation – see STEP 3B → Held negative WIP tab"
 ],
 [
 "· {*} hàng FOC đã xác nhận chia theo SL: {*}.",

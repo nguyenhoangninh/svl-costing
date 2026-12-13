@@ -617,6 +617,49 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
   eq('3B FOC: error text points to the FOC confirmation', /Xác nhận hàng FOC/.test(err.message), true);
   const { buildFingerprint } = await import('../src/engine/step3b.js');
   eq('3B FOC: confirming FOC changes the BUILD fingerprint (APPLY needs a new BUILD)', buildFingerprint([], { rows: [] }, null, null, 'AMOUNT') !== buildFingerprint([], { rows: [] }, null, null, 'AMOUNT', { Z1: {} }), true);
+  // v1.16.0 (audit ACC-08): FOC flag in the ERP MAP, carried to the next period; a FOC code with a cost again is reported
+  const { effectiveFoc } = await import('../src/engine/step3b.js');
+  const mapF = { rows: [{ code: 'Z1', name: 'z1', foc: 'Y', focBy: 'a@x', focAt: '2026-12-01', focNote: 'FOC hàng mẫu' }, { code: 'OK', name: 'ok', foc: '' }] };
+  const effF = effectiveFoc(mapF, { Z2: { note: 'kỳ này', by: 'b@x' } });
+  eq('3B v1.16.0: effectiveFoc = ERP MAP flags + this period confirmations', [Object.keys(effF).sort(), effF.Z1.source, effF.Z2.source, effF.Z1.note], [['Z1', 'Z2'], 'MAP', 'PERIOD', 'FOC hàng mẫu']);
+  eq('3B v1.16.0: same keys from the map or the period → same fingerprint (no forced rebuild after the move)', buildFingerprint([], { rows: [] }, null, null, 'AMOUNT', effectiveFoc(mapF)) === buildFingerprint([], { rows: [] }, null, null, 'AMOUNT', { Z1: {} }), true);
+  const ep = rebuildEngine(inp, s2, dsx, P2, 'AMOUNT', { Z1: {}, Z2: {}, OK: {} });
+  eq('3B v1.16.0: a FOC-flagged code with PC-M cost > 0 is allocated by value and listed in focPriced', [ep.focPriced.map((x) => x.key), ep.rows.filter((r) => r.key === 'OK').map((r) => r.share)], [['OK'], [0.4, 0.6]]);
+  const { carryForward } = await import('../src/views/phase2.js');
+  const prevD = { erpMap: { rows: [{ code: 'Z1', name: 'z1' }, { code: 'Z2', name: 'z2' }] }, wipadj: { focQty: { Z2: { by: 'c@x', at: '2026-11-30', note: 'FOC tape' } } } };
+  const cf = carryForward(prevD, '2026-12');
+  eq('3B v1.16.0: carryForward moves period FOC confirmations into the new ERP MAP (rows copied, previous period untouched)', [cf.erpMap.rows.find((r) => r.code === 'Z2').foc, cf.erpMap.rows.find((r) => r.code === 'Z2').focNote, prevD.erpMap.rows[1].foc, cf.erpMap.rows[0] !== prevD.erpMap.rows[0]], ['Y', 'FOC tape', undefined, true]);
+}
+
+// ---- v1.16.0 (audit ACC-07 / ACC-09 / CTL-01) held negative WIP register, allocation pre-check, checkpoints by number
+{
+  const B3 = await import('../src/engine/step3b.js');
+  const { step3bControls } = await import('../src/engine/controls.js');
+  const st3 = (period, rows) => ({ period, runAt: period + '-28T00:00:00Z', summary: { closingAmt: rows.reduce((a, r) => a + r.closingAmt, 0) }, rows });
+  const m = (code, q, a) => ({ code, name: 'n' + code, closingQty: q, closingAmt: a, status: q < 0 ? 'CHECK NEGATIVE' : 'OK' });
+  // period 1: N1, N2 negative, no 3B adjustment → both held, streak 1
+  const p1 = { step3: st3('2026-09', [m('N1', -5, -100), m('N2', -1, -10), m('OK', 3, 50)]), wipadj: { control: null, negNotes: { N2: { note: 'Chờ kiểm kê' } } }, erpMap: { rows: [] } };
+  const h1 = B3.negHoldRows(p1.step3, null, p1.erpMap, null, '2026-09', p1.wipadj.negNotes);
+  eq('ACC-07: held list = materials still negative after 3B, streak 1 in the first period', h1.map((r) => [r.code, r.streak, r.firstPeriod]).sort(), [['N1', 1, '2026-09'], ['N2', 1, '2026-09']]);
+  const reg2 = B3.negHoldCarry(p1);
+  eq('ACC-07: carried register keeps the period, streak and explanation', [reg2.fromPeriod, reg2.rows.find((r) => r.code === 'N2').note], ['2026-09', 'Chờ kiểm kê']);
+  // period 2: N1 still negative, N2 cleared → N1 streak 2
+  const p2 = { step3: st3('2026-10', [m('N1', -4, -80), m('N2', 2, 20)]), wipadj: {}, erpMap: { rows: [] }, negHold: reg2 };
+  const reg3 = B3.negHoldCarry(p2);
+  eq('ACC-07: a cleared material drops out, a held one counts on', reg3.rows.map((r) => [r.code, r.streak, r.firstPeriod]), [['N1', 2, '2026-09']]);
+  const h3 = B3.negHoldRows(st3('2026-11', [m('N1', -4, -80)]), null, { rows: [] }, reg3, '2026-11', null);
+  eq('ACC-07: third consecutive period → streak 3 from 2026-09', [h3[0].streak, h3[0].firstPeriod], [3, '2026-09']);
+  const wf = { erpClosing: 0, finalClosing: 0, bridge: 0, bridgeStatus: 'PASS', approvedAdj: 0, negFinal: 1 };
+  const cp23 = (neg) => step3bControls({ period: '2026-11', input: [], step3: st3('2026-11', [m('N1', -4, -80)]), wf, control: null, negHold: neg, negHoldFrom: '2026-10' }).rows.find((r) => r.no === '23');
+  eq('ACC-07: checkpoint 23 REVIEW for a 3-period hold without explanation, PASS once explained', [cp23(h3).status, cp23(h3).actual, cp23([{ ...h3[0], note: 'Đang chờ FAST sửa giá' }]).status], ['REVIEW', 1, 'PASS']);
+  // ACC-09: ERP_AMOUNT on a system with no PC lot
+  const s2 = { pc: [{ erp: 'T', pcNo: 'PC-1' }, { erp: 'O', pcNo: 'XX-9' }] };
+  eq('ACC-09: PC lots only in T (O has no "PC-" lot)', [...B3.pcLotErps(s2)], ['T']);
+  const inD = [{ key: 'S1', erp: 'S', check: 'PASS', option: 'ERP_AMOUNT' }, { key: 'S2', erp: 'S', check: 'PASS', option: 'DIRECT_632' }, { key: 'O1', erp: 'O', check: 'PASS', option: '' }, { key: 'T1', erp: 'T', check: 'PASS', option: 'ERP_AMOUNT' }, { key: 'S3', erp: 'S', check: 'BLOCK - ERP', option: 'ERP_AMOUNT' }];
+  eq('ACC-09: warns ERP_AMOUNT materials whose ERP has no PC lot (not DIRECT_632, not already BLOCK)', B3.allocWarnings(inD, s2).map((x) => x.key), ['S1', 'O1']);
+  // CTL-01: every 3B checkpoint has a hint; "next" does not depend on the position of a checkpoint
+  const cc = step3bControls({ period: '2026-11', input: [], step3: st3('2026-11', [m('N1', -4, -80)]), wf, control: null, negHold: h3, erpMap: { rows: [] }, engine: { period: '2026-11', zeroValue: [] } });
+  eq('CTL-01: every 3B checkpoint carries a PASS / warn / stop hint', cc.rows.every((r) => r.hint && r.hint.length > 10), true);
 }
 
 // ---- STEP 3B AMOUNT: mixed zero-cost PC rows must not BLOCK material-level CONTROL.
