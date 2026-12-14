@@ -560,6 +560,9 @@ export function runStep4({ period, step2, step3, pm, gl, directAdj, dupKeys }) {
           const same = step2.pc.filter((x) => x.erp === e && pcKey(e, ttxt(x.pcNo), ttxt(x.prod)) === key);
           throw new Error(`Trùng ERP + PC No. + Product Code: ${key} – ${same.length} dòng PC-P-${e} cùng phiếu ${pc} và mã ${prod} (${same.map((x) => `${x.sub || x.mo || 'không Sub-MO'}: SL ${x.qty}, Total Cost ${Math.round(x.cost)}`).join(' · ')}). Xem thẻ F ở STEP 1 (số dòng Excel) và xác nhận nếu đúng thực tế – khi đó các dòng được gộp thành một lô.`);
         }
+        // Keep individual completions for FIFO. The overhead pool still uses one confirmed PC/product.
+        if (!m.completions) m.completions = [{ ...m }];
+        m.completions.push(l);
         m.qty += l.qty; m.pcRM += l.pcRM; m.so += l.so; m.mergedRows = (m.mergedRows || 1) + 1;
         if (l.date && (!m.date || l.date < m.date)) m.date = l.date;
         if (l.sub && !m.sub.split(' + ').includes(l.sub)) m.sub = m.sub ? `${m.sub} + ${l.sub}` : l.sub;
@@ -705,16 +708,26 @@ export function finalLayer(s4, posted, register, glForCheck) {
       }
     }
   }
+  const pending = new Map();
+  for (const [key, value] of posted || []) {
+    const normalized = key.split('|').map(utxt).join('|');
+    const old = pending.get(normalized) || { qty:0, amt:0 };
+    pending.set(normalized, { qty:old.qty + value.qty, amt:old.amt + value.amt });
+  }
+  const invalid = [];
   let sAJ = 0, sAK = 0, sAL = 0, sAC = 0, sAP = 0, sAA = 0, sAB = 0, carryFound = 0;
   const rows = s4.rows.map((r) => {
-    const p = posted ? posted.get(`${r.erp}|${r.pc}|${r.prod}`) : null;
+    const target = pcKey(r.erp,r.pc,r.prod);
+    const p = pending.get(target);
+    pending.delete(target);
     const wipAdj = p ? p.amt : 0, wipAdjQty = p ? p.qty : 0;
     const ci = carry.get((ttxt(r.pc) + '|' + ttxt(r.prod)).toUpperCase()) || 0;
     if (Math.abs(ci) > 1) carryFound++;
     const totalRM = r.baseRM + wipAdj + ci, totalCost = r.baseCost + wipAdj + ci;
+    if (![totalRM,totalCost,wipAdjQty].every(Number.isFinite) || totalRM < 0 || totalCost < 0 || r.qty < 0 || (p && r.qty === 0)) invalid.push(target);
     sAJ += wipAdj; sAK += totalRM; sAL += totalCost; sAC += r.baseCost; sAP += ci; sAA += r.t622; sAB += r.t627;
     return {
-      ...r, wipAdjQty, wipAdj, totalRM, totalCost, finalUnit: r.qty === 0 ? 0 : totalCost / r.qty,
+      ...r, statusText: totalCost < 0 || totalRM < 0 ? 'BLOCK - NEGATIVE COST' : totalCost === 0 && r.qty > 0 ? 'REVIEW - ZERO COST' : r.statusText, wipAdjQty, wipAdj, totalRM, totalCost, finalUnit: r.qty === 0 ? 0 : totalCost / r.qty,
       rmPct: totalCost === 0 ? 0 : totalRM / totalCost, p622: totalCost === 0 ? 0 : r.t622 / totalCost, p627: totalCost === 0 ? 0 : r.t627 / totalCost, gpPct: r.salesVND === 0 ? 0 : (r.salesVND - totalCost) / r.salesVND,
       wipAdjStatus: Math.abs(wipAdj) > 1 ? 'WIP ADJ - W6' : Math.abs(ci) > 1 ? 'WIP ADJ / FG REWORK' : '', ohBasis: 'BASE RM (LOCKED)', carryIn: ci, carryStatus: Math.abs(ci) > 1 ? 'FG REWORK CARRY-IN' : '',
     };
@@ -732,6 +745,10 @@ export function finalLayer(s4, posted, register, glForCheck) {
     { label: 'GL 627 Allocation Unchanged', expected: s4.alloc627, result: s4.alloc627, diff: s4.alloc627 - sAB, status: st(s4.alloc627 - sAB), note: 'WIP adjustment must not change 627 allocation' },
     { label: 'DIRECT_632 in Step 4', expected: 0, result: 0, diff: 0, status: 'PASS', note: 'DIRECT_632 stays outside PC / production cost' },
   ];
+  if (pending.size || invalid.length) {
+    b6.push({ label:'Kiểm tra từng lô PC', expected:0, result:pending.size+invalid.length,
+      diff:pending.size+invalid.length, status:'CHECK', note:'Thiếu lô hoặc giá thành không hợp lệ: ' + [...pending.keys(), ...invalid].join(', ') });
+  }
   const gate6 = b6.some((r) => r.status === 'CHECK') ? 'CHECK' : 'PASS';
   const b6b = [
     { label: 'Completed Rework FIFO Carry-In', expected: sAP, result: sAP, diff: 0, status: 'PASS', note: 'Completed NORMAL Rework carrying cost' },

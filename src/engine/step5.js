@@ -1,7 +1,7 @@
 // STEP 5 — FG inventory by production lot, FIFO COGS, FG Rework FIFO (5B), FG History and month close.
 // Port of modSTEP5_FIFO (STEP5_Run_FIFO_COGS …), modSTEP2B_5B_FGRework (RW_RunMonthlyReworkFIFO …),
 // modSTEP5_MonthClose (STEP5_Build_FG_History_B333 / STEP5_Close_Month_B333) and the 05_RECONCILIATION formulas.
-import { txt, ttxt, utxt, num, parseLocaleNum, nowISO, prevPeriod, serialToYMD, cellDateSerial, recognitionDate, fp } from './util.js';
+import { txt, ttxt, utxt, num, openingNumber, nowISO, prevPeriod, serialToYMD, cellDateSerial, recognitionDate, fp } from './util.js';
 import * as RET from './return.js';
 import { bookOf } from './revenue.js';
 import { rwAllocate } from './step2.js';
@@ -75,10 +75,7 @@ function checkNumbers(sheet, row, cells, headers, cols) {
   for (const col of cols) {
     const value = cells[col];
     if (col < 0 || value == null || (typeof value === 'string' && !value.trim())) continue;
-    // A single separator with three trailing digits can mean either decimal or grouping.
-    if (parseLocaleNum(value) === null || (typeof value === 'string' && /^\(?[+-]?[1-9]\d{0,2}[.,]\d{3}\)?$/.test(value.trim()))) {
-      throw new Error(sheet + ' · dòng ' + (row + 1) + ' · ' + headers[col] + ' = "' + String(value) + '". Hãy dùng ô số Excel hoặc số thập phân rõ nghĩa.');
-    }
+    openingNumber(value, sheet + ' · dòng ' + (row + 1) + ' · ' + headers[col]);
   }
 }
 
@@ -244,6 +241,30 @@ function takeLayer(L, take, D, prod, lineNo) {
  * Sales FIFO. ctx = { period, opening, caRows (Step 4 final rows), salesRows (Sales DB rows), pmRows, fx,
  *   overrides: {lineKey: treatment}, mode, tol, step4: { current, overall, finalCost, qty } }
  */
+// Preserve the original PC row's RM, stock out and completion date. Shared amounts
+// follow completed quantities, with any floating residue assigned to the last row.
+export function productionLayers(rows) {
+  return rows.flatMap(r => {
+    if (!r.completions?.length) return [r];
+    const left = [num(r.totalRM) - num(r.pcRM) - num(r.so), num(r.t622), num(r.t627)];
+    const pool = left.slice();
+    if (!(r.qty > 0) || Math.abs(r.completions.reduce((a,c)=>a+c.qty,0)-r.qty)>TOL_QTY) throw new Error('Sai SL PC ' + r.pc);
+    return r.completions.map((c,i) => {
+      if (!(c.qty > 0)) throw new Error('Sai SL hoàn thành ' + r.pc);
+      const [adj,t622,t627] = pool.map((v,j) => {
+        const a = i === r.completions.length-1 ? left[j] : v*c.qty/r.qty;
+        left[j] -= a;
+        return a;
+      });
+      const totalRM = c.pcRM+c.so+adj;
+      return { ...r, ...c, t622,t627,totalRM,totalCost:totalRM+t622+t627 };
+    });
+  });
+}
+function layerOrder(a,b) {
+  return a.dt-b.dt || Number(b.src==='OPENING')-Number(a.src==='OPENING') || a.i-b.i || a.lid.localeCompare(b.lid);
+}
+
 export function runFIFO(ctx) {
   const t0 = Date.now();
   const { period, opening } = ctx;
@@ -270,10 +291,11 @@ export function runFIFO(ctx) {
     L.push({ lid: s5t(r.lid), src: 'OPENING', sp: s5t(r.srcPeriod), pc: s5t(r.pc), dt: dateVal(r.date) || 0, mo: s5t(r.mo), prod: utxt(r.prod), name: s5t(r.name), loc: s5t(r.loc), unit: s5t(r.unit), qty: num(r.qty), rm: num(r.rm), a622: num(r.a622), a627: num(r.a627), tot: num(r.tot), price: num(r.price), prov: num(r.prov), cons: s5t(r.cons), flag: utxt(r.status) === 'REVIEW' ? 'OPENING REVIEW: ' + s5t(r.msg) : '', ...(r.splitOK ? { rmPC: num(r.rmPC), rmSO: num(r.rmSO), rmAdj: num(r.rm) - num(r.rmPC) - num(r.rmSO), splitOK: true } : { rmPC: num(r.rm), rmSO: 0, rmAdj: 0, splitOK: false }) });
   }
   const nO = L.length;
-  const caRows = ctx.caRows || [];
+  const caRows = productionLayers(ctx.caRows || []);
   if (!caRows.length && (Math.abs(num(ctx.step4.finalCost)) > tol || Math.abs(num(ctx.step4.qty)) > TOLQ)) throw new Error('STEP 4 có giá thành / sản lượng nhưng 04_COST_ALLOCATION không có lô sản xuất.');
   let step4Qty = 0, step4Cost = 0;
   for (const r of caRows) {
+    if (num(r.totalRM) < 0 || num(r.totalCost) < 0) throw new Error('BLOCK - Giá thành âm tại ' + r.pc + ' / ' + r.prod);
     const prod = utxt(r.prod), qty = num(r.qty);
     if (!s5t(r.pc) || !prod || !(qty > 0)) continue;
     const n = L.length + 1 - nO;
@@ -287,8 +309,8 @@ export function runFIFO(ctx) {
   }
   L.forEach((l, i) => { Object.assign(l, { i: i + 1 }); initLayer(l); });
   // sort: product, layer date, opening first, source order
-  const sorted = L.map((l) => ({ k: `${l.prod}\x01${pad(l.dt, 6)}\x01${l.src === 'OPENING' ? '0' : '1'}\x01${pad(l.i, 6)}`, l }))
-    .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0)).map((x) => x.l);
+  const compare = (a,b) => a.prod === b.prod ? layerOrder(a,b) : a.prod < b.prod ? -1 : 1;
+  const sorted = L.slice().sort(compare);
   const first = new Map(), last = new Map();
   sorted.forEach((l, pos) => { if (!first.has(l.prod)) first.set(l.prod, pos); last.set(l.prod, pos); });
 
@@ -446,6 +468,7 @@ export function runFIFO(ctx) {
     s.msg += result.mode === 'MANUAL' ? `Return at ${result.note}; ` : `Return at original COGS of ${result.origin.inv} (${result.origin.period || period})${result.note ? ' – ' + result.note : ''}; `;
     if (result.mode !== 'ORIGIN') reviewLines++;
     retN++; retQ += result.qty; retA += result.amount;
+    result.layer.i = sorted.length + 1;
     sorted.push(initLayer(result.layer));
     return result.layer;
   }
@@ -467,7 +490,7 @@ export function runFIFO(ctx) {
         const s = x.s;
         const prior = (ctx.priorSales || []).filter((o) => utxt(o.prod) === prod && num(o.fq) > TOLQ && num(o.date) <= s.date);
         const layer = bookReturn(s, [...currentOrigins(), ...prior]);
-        if (layer) { prodLayers.push(layer); prodLayers.sort((a, b) => a.dt - b.dt || (a.src === 'OPENING' ? -1 : b.src === 'OPENING' ? 1 : a.i - b.i)); }
+        if (layer) { prodLayers.push(layer); prodLayers.sort(layerOrder); }
         continue;
       }
 
@@ -532,7 +555,7 @@ export function runFIFO(ctx) {
   } else {
     const products = new Set([...lines.keys(), ...rwByProd.keys(), ...consByProd.keys(), ...returnByProd.keys()]);
     for (const prod of products) strictProduct(prod, lines.get(prod) || []);
-    sorted.sort((a, b) => a.prod.localeCompare(b.prod) || a.dt - b.dt || (a.src === 'OPENING' ? -1 : b.src === 'OPENING' ? 1 : a.i - b.i));
+    sorted.sort(compare);
   }
 
   // Sales returns were already processed as chronological inventory events above.
@@ -943,7 +966,9 @@ export function buildHistory(res, prevRows, ctx) {
   const { period, opening, caRows } = ctx;
   const led = new Map(); for (const l of res.ledger) if (ttxt(l.lid)) led.set(ttxt(l.lid).toUpperCase(), l);
   const op = new Map(); for (const r of (opening && opening.rows) || []) if (ttxt(r.lid)) op.set(ttxt(r.lid).toUpperCase(), r);
-  const ca = new Map(); for (const r of caRows || []) if (ttxt(r.pc)) ca.set(ttxt(r.pc).toUpperCase(), r);
+  const ca = new Map(); let seq = 0;
+  for (const r of productionLayers(caRows || [])) if (ttxt(r.pc) && utxt(r.prod) && num(r.qty)>0)
+    ca.set(utxt('PR-' + period.replace('-', '') + '-' + s5t(r.pc) + '-' + pad(++seq,3)), r);
   const keep = [];
   for (const h of prevRows || []) {
     const s = utxt(h.hStatus), ap = ttxt(h.archive);
@@ -964,7 +989,7 @@ export function buildHistory(res, prevRows, ctx) {
     const o = op.get(lid.toUpperCase());
     if (o) { h.loc = ttxt(o.loc); price = num(o.price); prov = num(o.prov); cons = num(o.cons); }
     else {
-      const c = ca.get(ttxt(d.pc).toUpperCase());
+      const c = ca.get(utxt(lid));
       if (c) { if (!ttxt(h.name)) h.name = ttxt(c.name); h.loc = ttxt(c.loc); if (!ttxt(h.unit)) h.unit = ttxt(c.unit); price = num(c.price); }
     }
     h.price = price; h.provVND = prov; h.net = num(d.tot) - prov; h.cons = cons;

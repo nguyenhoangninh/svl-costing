@@ -229,3 +229,13 @@ export function fp(str) {
 }
 /** Fingerprint of a set of rows independent of their order. */
 export const fpRows = (rows, line) => fp((rows || []).map(line).sort().join('\n'));
+
+// Numeric cells are authoritative. Text with ambiguous grouping must be corrected at source.
+export function openingNumber(value, label) {
+  if (value == null || (typeof value === 'string' && !value.trim())) return 0;
+  const n = parseLocaleNum(value);
+  if (n === null || (typeof value === 'string' && /^\(?[+-]?[1-9]\d{0,2}[.,]\d{3}\)?$/.test(value.trim()))) {
+    throw new Error(label + ' = "' + String(value) + '". Hãy dùng ô số Excel hoặc số thập phân rõ nghĩa.');
+  }
+  return n;
+}

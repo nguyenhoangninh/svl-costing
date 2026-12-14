@@ -50,7 +50,7 @@ ok('CI lists no test that npm test leaves out (single test manifest)', ['nrv-dec
 
 // v1.14.86 (audit wave 2)
 const storeSrc = fs.readFileSync(new URL('../src/store.js', import.meta.url), 'utf8');
-ok('AUD-02: previous period is read verified against the cloud revision', app.includes('async function readPeriodVerified(') && app.includes("readPeriodVerified(p, ['step3', 'register', 'closed', 'step5', 'nrvDecision'])") && storeSrc.includes('export async function cloudLoad(period, onProgress, names = null)'));
+ok('AUD-02: previous period is read verified against the cloud revision', app.includes('async function readPeriodVerified(') && app.includes("readPeriodVerified(p, ['step3', 'wipadj', 'register', 'rwArchive', 'closed', 'step5', 'nrvDecision'])") && storeSrc.includes('export async function cloudLoad(period, onProgress, names = null)'));
 ok('AUD-02: unverified previous period blocks CLOSE', phase3.includes('S.prevVerifyErr && !(d.closed && d.closed.period === S.period)) closeReason = S.prevVerifyErr;'));
 ok('AUD-02: FG / provision opening compared with last closing', phase3.includes('export function fgOpenDrift(') && app.includes('P3.fgOpenDrift(S, prevD, p)'));
 ok('AUD-03: REOPEN reads the next period status from the cloud', phase3.includes('nm = await A.cloudMeta(np)'));
