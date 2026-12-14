@@ -268,6 +268,8 @@ export function view3b(el) {
 /** v1.15.0: confirm / undo "hàng FOC" for one material – its WIP adjustment is split by the PC-M quantity share. */
 export function do3bFoc(code) {
   if (!A.guardEdit()) return;
+  // v1.18.0 (audit CTL-02): the FOC flag is master data (ERP MAP, carried to later periods) – set by an admin
+  if (A.isAdmin && !A.isAdmin()) { A.toast('Chỉ quản trị viên được xác nhận hàng FOC (cờ FOC lưu trong ERP MAP, áp dụng cho các kỳ sau).', 'block'); return; }
   const S = A.S; const w = S.d.wipadj || (S.d.wipadj = { input: [] });
   const key = ttxt(code).toUpperCase();
   const b = ((w.lastBlocked && w.lastBlocked.rows) || []).find((x) => x.key === key) || {};
@@ -286,6 +288,7 @@ export function do3bFoc(code) {
   A.toast(`Đã xác nhận ${key} là hàng FOC. Bấm 1 · BUILD / REFRESH để chạy lại.`, 'review');
 }
 export function do3bFocUndo(code) {
+  if (A.isAdmin && !A.isAdmin()) { A.toast('Chỉ quản trị viên được bỏ xác nhận hàng FOC.', 'block'); return; }
   if (!A.guardEdit()) return;
   const S = A.S; const w = S.d.wipadj || {}; const key = ttxt(code).toUpperCase();
   const mr = ((S.d.erpMap && S.d.erpMap.rows) || []).find((r) => ttxt(r.code).toUpperCase() === key && ttxt(r.foc).toUpperCase() === 'Y');
@@ -330,6 +333,11 @@ export function do3bApply() {
   if (!w || !w.control) { A.toast('Chưa BUILD.', 'block'); return; }
   if (!w.control.builtAt || w.control.builtAt < S.d.step3.runAt) { A.toast('CONTROL cũ hơn STEP 3. Chạy 1 BUILD / REFRESH trước.', 'block'); return; }
   if (w.control.fp && w.control.fp !== B.buildFingerprint(w.input, S.d.erpMap, S.d.step2, S.d.step3, B.basisOf(w), B.effectiveFoc(S.d.erpMap, w.focQty))) { A.toast('STOPPED: INPUT hoặc ERP map đã thay đổi sau lần BUILD mà người duyệt đã xem. Chạy 1 · BUILD / REFRESH rồi duyệt lại.', 'block'); return; }
+  // v1.18.0 (audit CTL-02): closing 3B with no adjustment while BLOCK materials are held leaves negative WIP that could not
+  // be allocated – an admin decision (an editor prepares, an admin applies)
+  const heldBlock = w.control.rows.filter((r) => String(r.status).startsWith('BLOCK') && String(r.decision).toUpperCase() === 'HOLD').length;
+  const anyApprove = w.control.rows.some((r) => String(r.decision).toUpperCase() === 'APPROVE');
+  if (!anyApprove && heldBlock && A.isAdmin && !A.isAdmin()) { A.toast(`Đóng STEP 3B không điều chỉnh khi có ${heldBlock} vật tư BLOCK được HOLD cần quản trị viên thực hiện. Người lập chuẩn bị quyết định HOLD; quản trị viên bấm 2 · APPLY & SYNC.`, 'block'); return; }
   let res = B.applyControl(w.control, S.d.step3, '');
   if (res.mode === 'NEED_REASON') {
     const prev = w.control.noAdj ? w.control.noAdj.reason : '';
@@ -343,6 +351,7 @@ export function do3bApply() {
   // v1.14.34 (ENH-02): KHÔNG đồng bộ snapshot Step 4 sau APPLY. Nếu phân bổ 3B đổi (kể cả khi tổng không đổi)
   // thì posted3BKey khác snapshot → Step 4, Step 5 và FG History chuyển OUTDATED và phải chạy lại.
   const D = derive(S).d3b;
+  if (res.mode === 'NO_ADJ' && w.control.noAdj) w.control.noAdj.by = A.who ? A.who() : '';
   A.audit(res.mode === 'NO_ADJ' ? 'STEP 3B - CLOSED WITH NO ADJUSTMENT' : 'STEP 3B - APPLY & SYNC', res.mode === 'NO_ADJ' ? `HOLD=${res.nHold}; REVIEW=${res.nReview}; BLOCK HOLD=${res.nBlockHeld || 0}; lý do: ${w.control.noAdj.reason}` : `Applied=${res.applied}; DIRECT_632=${res.direct632}; PC adj=${A.fmtNum(D.engPosted)}`);
   A.markDirty('wipadj', 'step4', 'audit');
   A.toast(res.mode === 'NO_ADJ' ? `STEP 3B đã đóng kỳ, không điều chỉnh WIP.${res.nBlockHeld ? ` Cảnh báo: ${res.nBlockHeld} vật tư BLOCK được HOLD (không ghi sổ) – WIP âm của các mã này giữ nguyên.` : ''}` : `APPLY xong: ${res.applied} vật tư, điều chỉnh vào PC ${A.fmtNum(D.engPosted)} VND.`, 'pass');

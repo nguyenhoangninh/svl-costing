@@ -5,13 +5,17 @@
 //   top products · top customers · revenue mix · lowest GP % · detail tables · checks.
 import { customerPL, productPL, filterRes, monthlyRevenue, prevMonth, growth, NO_PROD } from '../engine/custpl.js';
 import { journalCheck } from '../engine/journal.js';
-import { dashboardQuality, comparableAverageUnit } from '../engine/dashboard-quality.js';
+import { dashboardQuality, comparableAverageUnit, applyCustMap } from '../engine/dashboard-quality.js';
 import { invoiceDetail, gpBridge, profitSignals } from '../engine/dashboard-intelligence.js';
 
 let A = null;
 export function install(api) { A = api; }
 /** Revenue plan of the period (kế hoạch doanh thu / GP %), saved with the period like the other blobs. */
-export const DASH_BLOBS = ['dashPlan'];
+export const DASH_BLOBS = ['dashPlan', 'custMap'];
+/** v1.18.0 (audit NEW-03): customer-name merges are master data – carried to the next period. */
+export function carryForward(prev) {
+  return prev && prev.custMap && (prev.custMap.rows || []).length ? { custMap: { rows: prev.custMap.rows.map((r) => ({ ...r })) } } : {};
+}
 
 const F = { period: '', cust: '', prod: '', detail: false };   // filters of the open period
 const HIST = new Map();                          // other periods → their STEP 5 result (null when none on this device)
@@ -202,7 +206,9 @@ function prevSrcNote() {
 const totalsOf = (res) => { const pl = res ? customerPL(filterRes(res, F)) : null; return pl ? pl.total : null; };
 
 export function view(el) {
-  const S = A.S; const D5 = A.derived().d5; const res0 = D5 ? D5.res : null;
+  const S = A.S; const D5 = A.derived().d5; const resRaw = D5 ? D5.res : null;
+  // v1.18.0 (audit NEW-03): verified customer-name merges apply to the dashboard figures only (JE07 / exports unchanged)
+  const res0 = applyCustMap(resRaw, S.d.custMap);
   if (F.period !== S.period) { F.period = S.period; F.cust = ''; F.prod = ''; HIST.clear(); Object.assign(PREVSRC, { period: '', source: '', verified: false, rev: null, error: '', offline: false }); }
   const full = customerPL(res0);
   const head = (right) => `<header class="ph dx-head"><div><h1>Dashboard điều hành · Doanh thu & lãi gộp</h1><p class="lead">Kỳ ${esc(S.period)} · theo khách hàng và sản phẩm · lấy từ STEP 5 (FIFO COGS). Lãi gộp = doanh thu thuần − giá vốn; chưa trừ dự phòng TK 2294 (màn 5P).</p></div>${right || ''}</header>`;
@@ -315,7 +321,7 @@ export function view(el) {
     { key:'profit', label:'Chênh lệch DT–GV', type:'num', width:165 },
     { key:'status', label:'Trạng thái', type:'text', width:105 },
   ];
-  const jc = journalCheck({ r5: res0 });
+  const jc = journalCheck({ r5: resRaw });
   const allChecks = [...full.checks, { id: 'je07', label: 'JE07 theo khách hàng = JE07 (giá vốn bán hàng)', expected: jc.expected, actual: jc.actual, status: jc.status }];
   const worst = allChecks.some((c) => c.status === 'CHECK') ? 'CHECK' : allChecks.some((c) => c.status === 'REVIEW') ? 'REVIEW' : 'PASS';
   const qualityBox = `<section class="dx-quality" aria-label="Data Quality">
@@ -357,6 +363,7 @@ export function view(el) {
     <p class="dx-source-line">Nguồn so sánh: ${esc(comparisonSource)} · GP kỳ trước chỉ hiển thị khi có STEP 5 · Nhấn tên khách hàng / mã sản phẩm để truy xuất hóa đơn.</p>
     ${PREVSRC.period ? `<p class="muted dx-note dx-verify${PREVSRC.verified || PREVSRC.offline ? '' : ' dx-warn'}">${prevSrcNote()}</p>` : ''}
     ${qualityBox}
+    ${custMergeBox(full, S.d.custMap)}
     ${intelBox}
 
     <div class="dx-section-label"><div><span class="dx-eyebrow">PERFORMANCE</span><h2>Xu hướng và kế hoạch</h2></div></div>
@@ -444,11 +451,58 @@ export function view(el) {
   }));
   on('#dash-export', 'click', () => A.exportHachToan());
   on('#dx-plan-save', 'click', () => savePlan(el));
+  on('#dx-merge', 'click', () => mergeCustomers(el));
+  el.querySelectorAll?.('[data-dx-unmerge]')?.forEach((b) => b.addEventListener('click', () => unmergeCustomer(el, b.getAttribute('data-dx-unmerge'))));
   loadHistory(S.period, el);
+}
+
+/** Merge one customer name into another (admin, dashboard only) and the merges in force. */
+function custMergeBox(full, map) {
+  const rows = (map && map.rows) || [];
+  const admin = !A.isAdmin || A.isAdmin();
+  const names = full ? full.rows.map((r) => r.cust).filter((c) => c && !/^\(/.test(c)) : [];
+  if (!rows.length && (!admin || names.length < 2)) return '';
+  const opts = names.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  return `<section class="card dx-card dx-custmerge" aria-label="Gộp tên khách hàng">
+    <h2>Gộp tên khách hàng (chỉ trên dashboard)</h2>
+    <p class="muted">Tên chỉ khác chữ hoa / khoảng trắng đã tự cộng chung. Tên khác hẳn nhưng là cùng một khách hàng (đã xác minh mã khách hàng) có thể gộp ở đây để dashboard cộng chung. Kết quả STEP 5, bút toán JE07 theo khách hàng và các file xuất giữ nguyên tên như dữ liệu nhập. Danh sách gộp chuyển sang các kỳ sau.</p>
+    ${admin && names.length >= 2 ? `<div class="dx-merge-form"><label>Gộp tên <select id="dx-merge-from">${opts}</select></label> <label>vào <select id="dx-merge-to">${opts}</select></label> <button class="btn sm" type="button" id="dx-merge">Gộp</button></div>` : ''}
+    ${rows.length ? `<table class="cp"><thead><tr><th>Tên</th><th>Gộp thành</th><th>Người · lúc</th><th>Ghi chú</th><th></th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td><code>${esc(r.from)}</code></td><td><b>${esc(r.to)}</b></td><td>${esc(r.by || '')} · ${A.fmtTs(r.at)}</td><td>${esc(r.note || '')}</td><td>${admin ? `<button class="btn ghost sm" type="button" data-dx-unmerge="${esc(r.from)}">Bỏ gộp</button>` : ''}</td></tr>`).join('')}
+    </tbody></table>` : ''}
+  </section>`;
+}
+function mergeCustomers(el) {
+  const S = A.S;
+  if (A.isAdmin && !A.isAdmin()) { A.toast('Chỉ quản trị viên được gộp tên khách hàng.', 'block'); return; }
+  if (A.guardEdit && !A.guardEdit()) return;
+  const from = el.querySelector('#dx-merge-from').value, to = el.querySelector('#dx-merge-to').value;
+  if (!from || !to || from === to) { A.toast('Chọn hai tên khách hàng khác nhau.', 'review'); return; }
+  const note = (prompt(`Gộp "${from}" vào "${to}" trên dashboard?\nChỉ gộp khi đã xác minh cùng một mã khách hàng. Ghi chú (bắt buộc, ví dụ mã khách hàng trên FAST):`, '') || '').trim();
+  if (note.length < 3) { A.toast('Chưa gộp – cần ghi chú.', 'info'); return; }
+  S.d.custMap = S.d.custMap || { rows: [] };
+  // a name already merged elsewhere follows the new target; a target that was itself merged points on to its own target
+  const final = (S.d.custMap.rows.find((r) => r.from === to) || {}).to || to;
+  S.d.custMap.rows = S.d.custMap.rows.filter((r) => r.from !== from).map((r) => (r.to === from ? { ...r, to: final } : r));
+  S.d.custMap.rows.push({ from, to: final, by: A.who ? A.who() : '', at: new Date().toISOString(), note });
+  A.audit('DASHBOARD - GỘP TÊN KHÁCH HÀNG', `${from} → ${final} · ${note}`);
+  A.markDirty('custMap', 'audit'); A.toast(`Đã gộp "${from}" vào "${final}" trên dashboard.`, 'pass'); view(el);
+}
+function unmergeCustomer(el, from) {
+  const S = A.S;
+  if (A.isAdmin && !A.isAdmin()) { A.toast('Chỉ quản trị viên được bỏ gộp tên khách hàng.', 'block'); return; }
+  if (A.guardEdit && !A.guardEdit()) return;
+  const rows = (S.d.custMap && S.d.custMap.rows) || []; const r = rows.find((x) => x.from === from); if (!r) return;
+  if (!confirm(`Bỏ gộp "${from}" khỏi "${r.to}"?`)) return;
+  S.d.custMap.rows = rows.filter((x) => x !== r);
+  A.audit('DASHBOARD - BỎ GỘP TÊN KHÁCH HÀNG', `${from} ← ${r.to}`);
+  A.markDirty('custMap', 'audit'); view(el);
 }
 
 function savePlan(el) {
   if (A.guardEdit && !A.guardEdit()) return;
+  // v1.18.0 (audit NEW-04): the period plan is a management target – only an admin sets it
+  if (A.isAdmin && !A.isAdmin()) { A.toast('Chỉ quản trị viên được đặt kế hoạch kỳ.', 'review'); return; }
   if (A.closedGuard && A.closedGuard()) return;
   const rev = A.parseNum(el.querySelector('#dx-plan-rev').value, 'Doanh thu kế hoạch');
   if (rev === undefined) return;

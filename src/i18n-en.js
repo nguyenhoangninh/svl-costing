@@ -1,6 +1,59 @@
 // v1.14.59: English UI strings. Keys are the Vietnamese text as rendered (trimmed, single spaces), numbers replaced by {#}.
 // Generated from a crawl of every screen and tab; values keep {#} in the same order.
 export const EN = {
+"Tên chỉ khác chữ hoa / khoảng trắng đã tự cộng chung. Tên khác hẳn nhưng là cùng một khách hàng (đã xác minh mã khách hàng) có thể gộp ở đây để dashboard cộng chung. Kết quả STEP {#}, bút toán JE{#} theo khách hàng và các file xuất giữ nguyên tên như dữ liệu nhập. Danh sách gộp chuyển sang các kỳ sau.": "Names that differ only by case / spacing are already added together. Names that differ otherwise but are one customer (customer code verified) can be merged here so the dashboard adds them together. The STEP {#} result, JE{#} by customer and the exports keep the names as imported. The merge list carries to later periods.",
+"Gộp tên": "Merge name",
+"vào": "into",
+"Chọn hai tên khách hàng khác nhau.": "Choose two different customer names.",
+"Gộp tên khách hàng (chỉ trên dashboard)": "Merge customer names (dashboard only)",
+"Tên viết khác nhau của cùng một khách hàng được cộng chung trên dashboard sau khi bạn xác minh mã khách hàng. Kết quả STEP {#}, bút toán JE{#} theo khách hàng và các file xuất giữ nguyên tên như dữ liệu nhập. Danh sách gộp chuyển sang các kỳ sau.": "Differently written names of one customer are added together on the dashboard once you have verified the customer code. The STEP {#} result, JE{#} by customer and the exports keep the names as imported. The merge list carries to later periods.",
+"Các tên": "Names",
+"Gộp thành": "Merged into",
+"Gộp": "Merge",
+"Quản trị viên gộp": "Admin merges",
+"Đang gộp ({#}):": "Merged ({#}):",
+"Bỏ gộp": "Unmerge",
+"Chỉ quản trị viên được gộp tên khách hàng.": "Only administrators can merge customer names.",
+"Chỉ quản trị viên được bỏ gộp tên khách hàng.": "Only administrators can unmerge customer names.",
+"Chưa gộp – cần ghi chú.": "Not merged – a note is required.",
+"Chỉ quản trị viên được đặt kế hoạch kỳ.": "Only administrators can set the period plan.",
+"Chỉ quản trị viên được xác nhận hàng FOC (cờ FOC lưu trong ERP MAP, áp dụng cho các kỳ sau).": "Only administrators can confirm FOC items (the FOC flag is stored in the ERP MAP and applies to later periods).",
+"Chỉ quản trị viên được bỏ xác nhận hàng FOC.": "Only administrators can remove an FOC confirmation.",
+"{#} · Không có WIP âm – không cần STEP {#}B. Chạy STEP {#}": "{#} · No negative WIP – STEP {#}B not needed. Run STEP {#}",
+"Không có WIP âm – không cần STEP {#}B. Chạy STEP {#}": "No negative WIP – STEP {#}B not needed. Run STEP {#}",
+"Tổng quan hiệu quả kinh doanh": "Business performance overview",
+"Chưa có doanh thu T{#}": "No revenue for {#}",
+"Nhiều sản phẩm/ĐVT — không có giá BQ chung": "Several products / units — no common average price",
+"Chất lượng dữ liệu và cảnh báo": "Data quality and warnings",
+"Đọc trực tiếp từ STEP {#} · Không thay đổi kết quả giá thành hoặc hạch toán": "Read directly from STEP {#} · Does not change costing results or postings",
+"Đọc trực tiếp từ STEP {#}": "Read directly from STEP {#}",
+"Không thay đổi kết quả giá thành hoặc hạch toán": "Does not change costing results or postings",
+"Khách hàng có tên viết khác nhau": "Customers whose names are written differently",
+"Cảnh báo chỉ để phân tích, không thay đổi hạch toán hay điều kiện CLOSE.": "Warnings are for analysis only; they do not change postings or the CLOSE conditions.",
+"Phân tích biến động lợi nhuận gộp": "Gross profit variance analysis",
+"Chưa có STEP {#} kỳ trước đủ điều kiện so sánh; không tự suy diễn nguyên nhân biến động GP.": "No previous-period STEP {#} fit for comparison; GP variance causes are not inferred.",
+"Xu hướng và kế hoạch": "Trend and plan",
+"Hiệu quả khách hàng và sản phẩm": "Customer and product performance",
+"Dữ liệu chi tiết": "Detailed data",
+"Chi tiết theo khách hàng": "Detail by customer",
+"Truy xuất hóa đơn và giá vốn từ STEP {#}": "Invoice and COGS trace from STEP {#}",
+"Xem chi tiết hóa đơn & FIFO": "Show invoice & FIFO detail",
+"Ẩn chi tiết giao dịch": "Hide transaction detail",
+"Bảng truy vết đọc trực tiếp các dòng STEP {#}, không sửa dữ liệu. Mã lô FIFO chỉ hiển thị khi dữ liệu nguồn có trường nhận diện.": "The trace table reads the STEP {#} lines directly and changes no data. FIFO lot codes show only when the source data carries an identifier.",
+"Sales Database kỳ trước · chỉ dùng đối chiếu doanh thu": "previous-period Sales Database · revenue comparison only",
+"Sales Database kỳ trước": "previous-period Sales Database",
+"chỉ dùng đối chiếu doanh thu": "revenue comparison only",
+"STEP {#} kỳ trước": "previous-period STEP {#}",
+"vật tư bất thường": "abnormal materials",
+"{#} vật tư bất thường": "{#} abnormal materials",
+"vật tư thiếu cost": "materials missing cost",
+"{#} vật tư thiếu cost": "{#} materials missing cost",
+"dòng trong sổ": "rows in the book",
+"Đề xuất –": "Proposed –",
+"Xoá bản nháp…": "Delete draft…",
+"Lưu trữ an toàn:": "Safe retention:",
+"kỳ đã từng được lưu lên Cloud (dù đang OPEN) không thể xoá vĩnh viễn vì revision cũ vẫn tham chiếu dữ liệu. Dùng": "a period ever saved to the Cloud (even when OPEN) cannot be deleted permanently because older revisions still reference its data. Use",
+"để bỏ khỏi danh sách mà không mất lịch sử; chỉ bản nháp chưa từng lưu Cloud mới có thể xoá khỏi máy.": "to take it off the list without losing its history; only a draft never saved to the Cloud can be deleted from this device.",
 "{#} vật tư không có lô PC cùng hệ ERP trong kỳ": "{#} materials have no PC lot in the same ERP system this period",
 "(không điều chỉnh), hoặc đổi No-Usage Option sang DIRECT_{#}, hoặc sửa ERP MAP nếu gán sai hệ.": "(no adjustment), or change No-Usage Option to DIRECT_{#}, or fix the ERP MAP if the system is wrong.",
 "{#} vật tư WIP âm treo từ {#} kỳ liên tiếp chưa có giải trình.": "{#} materials have been held with negative WIP for {#} consecutive periods without an explanation.",
@@ -4082,6 +4135,62 @@ export const SRC_WILD = [
 "{*} VND · {*} codes held 3+ periods · {*} without explanation – see STEP 3B → Held negative WIP tab"
 ],
 [
+"Kiểm tra dữ liệu ERP: {*}",
+"ERP data check: {*}"
+],
+[
+"chưa có MI-M hệ {*}",
+"no MI-M for system {*}"
+],
+[
+"Đề xuất {*}",
+"Proposed {*}"
+],
+[
+"{*} tên có thể trùng: {*}. Chỉ gộp sau khi xác minh mã khách hàng.",
+"{*} names may be the same customer: {*}. Merge only after verifying the customer code."
+],
+[
+"Nguồn so sánh: {*} · GP kỳ trước chỉ hiển thị khi có STEP 5 · Nhấn tên khách hàng / mã sản phẩm để truy xuất hóa đơn.",
+"Comparison source: {*} · previous-period GP shows only when STEP 5 exists · Click a customer name / product code to trace invoices."
+],
+[
+"Chờ quyết định · đề xuất {*}",
+"Awaiting decision · proposed {*}"
+],
+[
+"Đã gộp {*} tên vào \"{*}\" trên dashboard.",
+"Merged {*} names into \"{*}\" on the dashboard."
+],
+[
+"Bỏ gộp \"{*}\" khỏi \"{*}\"?",
+"Unmerge \"{*}\" from \"{*}\"?"
+],
+[
+"Gộp {*} vào \"{*}\" trên dashboard?",
+"Merge {*} into \"{*}\" on the dashboard?"
+],
+[
+"Chỉ gộp khi đã xác minh cùng một mã khách hàng. Ghi chú (bắt buộc, ví dụ mã khách hàng trên FAST):",
+"Merge only when verified as one customer code. Note (required, e.g. the customer code in FAST):"
+],
+[
+"Đóng STEP 3B không điều chỉnh khi có {*} vật tư BLOCK được HOLD cần quản trị viên thực hiện. Người lập chuẩn bị quyết định HOLD; quản trị viên bấm 2 · APPLY & SYNC.",
+"Closing STEP 3B with no adjustment while {*} BLOCK materials are on HOLD must be done by an administrator. The preparer sets the HOLD decisions; an administrator clicks 2 · APPLY & SYNC."
+],
+[
+"Gộp \"{*}\" vào \"{*}\" trên dashboard?",
+"Merge \"{*}\" into \"{*}\" on the dashboard?"
+],
+[
+"Đã gộp \"{*}\" vào \"{*}\" trên dashboard.",
+"Merged \"{*}\" into \"{*}\" on the dashboard."
+],
+[
+"{*} cách viết chỉ khác chữ hoa / khoảng trắng đã được cộng chung (dashboard và JE07): {*}. Tên khác hẳn nhưng cùng một khách hàng: gộp ở thẻ Gộp tên khách hàng sau khi xác minh mã khách hàng.",
+"{*} spellings that differ only by case / spacing are already added together (dashboard and JE07): {*}. Names that differ otherwise but are one customer: merge them in the Merge customer names card after verifying the customer code."
+],
+[
 "· {*} hàng FOC đã xác nhận chia theo SL: {*}.",
 "· {*} confirmed FOC items split by qty: {*}."
 ],
@@ -4460,6 +4569,10 @@ export const SRC_WILD = [
 [
 "Chunk {*} đã tồn tại nhưng nội dung không khớp content hash – dừng commit để bảo vệ revision history.",
 "Chunk {*} already exists but its content does not match the content hash – commit stopped to protect the revision history."
+],
+[
+"Đang tải {*}… ({*})",
+"Loading {*}… ({*})"
 ],
 [
 "Đang tải {*}…",

@@ -1,6 +1,6 @@
 {
   "name": "svl-costing",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "description": "SVL Costing Master on the web",
   "scripts": {
     "version": "node tools/sync-version.mjs && git add src/config.js sw.js 2>/dev/null || true",

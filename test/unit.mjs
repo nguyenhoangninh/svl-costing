@@ -631,6 +631,53 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
   eq('3B v1.16.0: carryForward moves period FOC confirmations into the new ERP MAP (rows copied, previous period untouched)', [cf.erpMap.rows.find((r) => r.code === 'Z2').foc, cf.erpMap.rows.find((r) => r.code === 'Z2').focNote, prevD.erpMap.rows[1].foc, cf.erpMap.rows[0] !== prevD.erpMap.rows[0]], ['Y', 'FOC tape', undefined, true]);
 }
 
+// ---- v1.18.0 (audit TST-02) STEP 1 PC lot unit cost (card D): every flag kind, period filter, missing systems
+{
+  const { pcUnitCosts, PC_FLAG_REVIEW } = await import('../src/engine/pccost.js');
+  const H = ['PC No.', 'Date', 'Product Code', 'Product Name', 'Unit', 'Current Complete Qty', 'Total Cost'];
+  const d = (day, m = 8) => (Date.UTC(2026, m - 1, day) - Date.UTC(1899, 11, 30)) / 86400000;
+  const rows = [
+    ['PC-1', d(2), 'P1', 'p1', 'PCS', 100, 10000000], ['PC-2', d(3), 'P1', 'p1', 'PCS', 100, 10200000], ['PC-3', d(4), 'P1', 'p1', 'PCS', 100, 30000000],
+    ['PC-4', d(5), 'P1', 'p1', 'PCS', 0, 500000], ['PC-5', d(6), 'P1', 'p1', 'PCS', 10, 0], ['PC-6', d(7), 'P2', 'p2', 'PCS', 1, 1500],
+    ['PC-7', d(7), 'P2', 'p2', 'PCS', 1, 100], ['PC-8', d(9, 7), 'P1', 'p1', 'PCS', 100, 99999999], ['PC-9', d(9), '', '', '', 1, 1], ['PC-10', d(9), 'P3', 'p3', 'PCS', 0, 0],
+  ];
+  const r = pcUnitCosts({ 'PC-P-T': { header: H, rows } }, '2026-08');
+  const kind = (pc) => (r.lots.find((l) => l.pc === pc) || {}).kind;
+  eq('TST-02 pccost: 3× lot flagged DEV, normal lots OK', [kind('PC-3'), kind('PC-1'), kind('PC-2')], ['DEV', '', '']);
+  eq('TST-02 pccost: qty ≤ 0 with cost → QTY0, qty with cost 0 → COST0', [kind('PC-4'), kind('PC-5')], ['QTY0', 'COST0']);
+  eq('TST-02 pccost: a large deviation under the minimum cost is not flagged', kind('PC-6'), '');
+  eq('TST-02 pccost: other periods, empty products and empty lots are left out', [kind('PC-8'), kind('PC-9'), kind('PC-10')], [undefined, undefined, undefined]);
+  eq('TST-02 pccost: summary and missing systems', [r.summary.lots, r.summary.flagged, r.summary.products, r.missing], [7, 3, 2, ['S', 'O']]);
+  eq('TST-02 pccost: flagged list carries the review flag', r.flagged.every((l) => l.flag === PC_FLAG_REVIEW), true);
+  eq('TST-02 pccost: custom threshold 250 % clears the DEV flag', pcUnitCosts({ 'PC-P-T': { header: H, rows } }, '2026-08', { dev: 2.5 }).lots.find((l) => l.pc === 'PC-3').kind, '');
+  eq('TST-02 pccost: a report without the required columns counts as missing', pcUnitCosts({ 'PC-P-T': { header: ['X'], rows: [] } }, '2026-08').missing, ['T', 'S', 'O']);
+}
+
+// ---- v1.18.0 (audit NEW-03) customer-name merge on the dashboard only
+{
+  const { applyCustMap } = await import('../src/engine/dashboard-quality.js');
+  const { customerPL } = await import('../src/engine/custpl.js');
+  const { carryForward: dashCarry } = await import('../src/views/dashboard.js');
+  const res = { sales: [{ acc: '511', cust: 'Tectronic Co., Ltd', vnd: 100 }, { acc: '511', cust: 'TECTRONIC LTD', vnd: 300 }, { acc: '511', cust: 'tectronic co., ltd ', vnd: 5 }, { acc: '511', cust: 'Omega', vnd: 50 }] };
+  const m = applyCustMap(res, { rows: [{ from: 'Tectronic Co., Ltd', to: 'TECTRONIC LTD' }] });
+  eq('NEW-03: the merge renames the mapped name and its case / space variants, on a copy', [m.sales.map((x) => x.cust), res.sales[0].cust], [['TECTRONIC LTD', 'TECTRONIC LTD', 'TECTRONIC LTD', 'Omega'], 'Tectronic Co., Ltd']);
+  eq('NEW-03: no map → the same object (nothing copied)', applyCustMap(res, null) === res, true);
+  eq('NEW-03: merges carry to the next period (copied rows)', dashCarry({ custMap: { rows: [{ from: 'a', to: 'b' }] } }).custMap.rows, [{ from: 'a', to: 'b' }]);
+}
+
+// ---- v1.18.0 (audit PRF-01) chunk reads / writes in parallel: order kept, never more than the limit in flight, errors reject
+{
+  const { inParallel } = await import('../src/store.js');
+  let live = 0, peak = 0;
+  const r = await inParallel([5, 1, 4, 2, 3, 0, 6, 7], 3, async (x) => { live++; peak = Math.max(peak, live); await new Promise((res) => setTimeout(res, x * 3)); live--; return x * 10; });
+  eq('PRF-01: inParallel keeps the input order', r, [50, 10, 40, 20, 30, 0, 60, 70]);
+  eq('PRF-01: inParallel never exceeds the limit (and uses it)', peak, 3);
+  let err = '';
+  await inParallel([1, 2, 3], 2, async (x) => { if (x === 2) throw new Error('chunk 2 missing'); return x; }).catch((e) => { err = e.message; });
+  eq('PRF-01: a failed chunk rejects the whole load', err, 'chunk 2 missing');
+  eq('PRF-01: no items → empty result', await inParallel([], 6, async () => 1), []);
+}
+
 // ---- v1.17.0 (audit SYN-01) a lost-reply commit is recognised only when it is exactly this device's own revision
 {
   const { isOwnLandedCommit } = await import('../src/store.js');

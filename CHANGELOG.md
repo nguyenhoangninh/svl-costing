@@ -3,6 +3,15 @@
 Mỗi bản phát hành có một mục ở đầu tệp này (mới nhất trên cùng). Từ v1.17.0, phiên bản chỉ khai báo một nơi: `package.json`;
 `npm version <x.y.z> --no-git-tag-version` cập nhật `package.json` và tự ghi số phiên bản vào `src/config.js` và `sw.js` (tools/sync-version.mjs).
 
+> **v1.18.0 (14/12/2026):** **Audit v1.15.3 – đợt C.**
+> - **PRF-01 – tải / lưu kỳ nhanh hơn.** Các phần dữ liệu (chunk) của một kỳ được đọc và ghi song song, tối đa 6 phần cùng lúc, thay vì lần lượt từng phần; con trỏ kỳ vẫn chỉ ghi sau khi mọi phần đã lên. Thông báo tải ghi tiến độ "(đã tải / tổng)".
+> - **PRF-03 – không tải từ điển tiếng Anh khi dùng tiếng Việt.** `src/i18n-en.js` (~300 KB) chỉ tải khi bấm EN (hoặc mở app ở chế độ EN).
+> - **TST-03 – dịch đủ.** 27 chuỗi còn tiếng Việt ở chế độ EN (Dashboard, Cài đặt, Import ERP, Tổng quan, Sổ rework, Dự phòng) đã có bản dịch; cách cắt câu ghép chọn cách để lại ít tiếng Việt nhất. `test/e2e-i18n.mjs` quét 23 màn hình ở chế độ EN và báo đỏ khi còn chữ tiếng Việt do app viết.
+> - **NEW-03 – gộp tên khách hàng (chỉ dashboard).** Tên chỉ khác chữ hoa / khoảng trắng vốn đã cộng chung; nay quản trị viên có thể gộp hai tên khác hẳn nhưng cùng một khách hàng (sau khi xác minh mã khách hàng, ghi chú bắt buộc). Chỉ dashboard cộng chung; kết quả STEP 5, JE07 theo khách hàng và file xuất giữ nguyên tên. Danh sách gộp chuyển sang kỳ sau, có nút Bỏ gộp.
+> - **NEW-04 / CTL-02 – quyền quản trị viên.** Chỉ quản trị viên đặt kế hoạch kỳ trên dashboard, xác nhận / bỏ xác nhận hàng FOC, và đóng STEP 3B không điều chỉnh khi có vật tư BLOCK được HOLD (người lập chuẩn bị quyết định HOLD; quản trị viên bấm APPLY).
+> - **TST-02 – sàn độ phủ.** CI chạy `npm test` dưới c8 với sàn độ phủ engine (câu lệnh 92 %, nhánh 73,5 %); thêm test đơn giá lô PC (thẻ D).
+> - Test: unit +15, e2e-synthetic +3 (gộp tên khách hàng), e2e-i18n +1 (quét 23 màn hình).
+>
 > **v1.17.0 (14/12/2026):** **Audit v1.15.3 – đợt B (phát hành, đồng bộ cloud, test).**
 > - **SYN-01 – lưu cloud mất phản hồi không còn thành "xung đột với chính mình".** Trước khi ghi, máy ghi nhớ revision sắp ghi (số, manifest, người ghi). Nếu phản hồi bị mất nhưng revision đã lên cloud: lần kiểm tra ngay sau đó, lần lưu lại, hoặc bộ theo dõi kỳ nhận ra đó là revision của chính máy này và đi tiếp, thay vì báo "Có bản Cloud mới hơn". Revision của người / phiên khác vẫn báo xung đột như cũ.
 > - **ARC-01 – một nguồn phiên bản.** Số phiên bản chỉ khai báo ở `package.json`; `npm version x.y.z --no-git-tag-version` tự ghi vào `src/config.js` và `sw.js` (`tools/sync-version.mjs`). Lịch sử thay đổi chuyển từ README sang tệp này. `APP_VERSION` chỉ còn "web x.y.z" (trước 14,7 KB chữ, hiện ở màn hình đăng nhập và ghi kèm mỗi dòng nhật ký cloud).

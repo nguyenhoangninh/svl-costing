@@ -39,13 +39,13 @@ ok('dashboard, customer P&L and journal modules are precached', ['./src/views/da
 ok('JE07 is split by customer in the journal and export', app.includes('journalWithCustomers(ctx)') && app.includes('async function exportHachToan') && app.includes('SVL_Bang_Tong_Hop_Hach_Toan_'));
 ok('dashboard chart styles use theme tokens (dark mode follows)', html.includes('.dash-svg') && html.includes('.dash-gp { fill: var(--accent)'));
 ok('dashboard is documented in README', readme.includes('Dashboard doanh thu & GP'));
-ok('dashboard plan is saved with the period (dashPlan blob)', app.includes('...DBV.DASH_BLOBS') && fs.readFileSync(new URL('../src/views/dashboard.js', import.meta.url), 'utf8').includes("DASH_BLOBS = ['dashPlan']"));
+ok('dashboard plan is saved with the period (dashPlan blob)', app.includes('...DBV.DASH_BLOBS') && fs.readFileSync(new URL('../src/views/dashboard.js', import.meta.url), 'utf8').includes("DASH_BLOBS = ['dashPlan', 'custMap']"));
 ok('journal summary export has the product sheet', app.includes("'3_TongHop_SanPham'"));
 ok('5P provision movement gates CLOSE (AUD-08)', phase3.includes('export function provisionGate') && phase3.includes('const pg = provisionGate(S, res); if (pg) closeReason = pg;'));
 const ci = fs.readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 ok('dashboard render test runs in npm test', String(pkg.scripts.test).includes('dashboard-render.mjs'));
 // v1.14.81 (audit AUD-12): CI runs the full npm test list, plus the release contracts
-ok('CI runs the full npm test suite and the release contracts', /run: npm test\b/.test(ci) && ci.includes('node test/release-contract.mjs'));
+ok('CI runs the full npm test suite and the release contracts', /run: (npx --yes c8@10 [^\n]*)?npm test\b/.test(ci) && ci.includes('node test/release-contract.mjs'));
 ok('CI lists no test that npm test leaves out (single test manifest)', ['nrv-decision', 'provision-logic', 'i18n-vi', 'export-form', 'xlsxstyle'].every((t) => String(pkg.scripts.test).includes(t)));
 
 // v1.14.86 (audit wave 2)
@@ -63,6 +63,8 @@ const ciRuns = (t) => ciSuites.includes(t.replace(/\.mjs$/, ''));
 ok('CI runs the synthetic browser period and gates deploy + rules on it', /\n  e2e:\n/.test(ci) && ciRuns('e2e-synthetic') && (ci.match(/needs: \[checks, e2e\]/g) || []).length === 2);
 ok('REL-01: the e2e check needs every browser group and the emulator, and fails when one of them failed', /\n  e2e:\n    needs: \[browser, emulator\]\n    if: always\(\)/.test(ci) && ci.includes('test "${{ needs.browser.result }}" = success && test "${{ needs.emulator.result }}" = success') && /fail-fast: false/.test(ci));
 ok('TST-01 (v1.17.0): unit-cost cards, threshold, consumption and maker–checker suites run in CI on synthetic data', ['e2e-step1-c', 'e2e-matcost', 'e2e-consumption', 'e2e-approvals'].every(ciRuns) && fs.readFileSync(new URL('./e2e-approvals.mjs', import.meta.url), 'utf8').includes('prepareClosablePeriod'));
+ok('TST-02 (v1.18.0): CI runs npm test under an engine coverage floor', /c8@10 --check-coverage --statements \d+ --branches [\d.]+ --include 'src\/engine\/\*\*'[^\n]* npm test/.test(ci));
+ok('PRF-03 (v1.18.0): the English dictionary is not imported statically', !fs.readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8').includes("from './i18n-en.js'") && fs.readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8').includes("import('./i18n-en.js')"));
 ok('REL-01: push runs on main only (no duplicate CI for pull-request branches)', /push:\n    branches: \[main\]/.test(ci));
 ok('synthetic data is shared by the engine and browser tests', fs.readFileSync(new URL('./synth.mjs', import.meta.url), 'utf8').includes("from './support/synth-data.mjs'") && fs.existsSync(new URL('./support/synth-files.mjs', import.meta.url)));
 // v1.14.88 (audit AUD-06)

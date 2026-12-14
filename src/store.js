@@ -303,7 +303,8 @@ export async function cloudSave(period, blobs, summary, onProgress, baseRev, opt
     const b64 = toB64(await gzip(json));
     const n = Math.ceil(b64.length / CHUNK) || 1;
     const m = { key: `${name}@${hash}`, hash, n, size: json.length, savedAt: new Date().toISOString() };
-    for (let k = 0; k < n; k++) {
+    // v1.18.0 (audit PRF-01): the chunks of a blob are checked / written in parallel (the pointer commits only after all)
+    await inParallel(Array.from({ length: n }, (_, k) => k), CHUNK_PARALLEL, async (k) => {
       const id = chunkId(name, m, k), ref = cdoc(period, id);
       // Content-addressed chunks are immutable. Reusing an old hash means reusing the existing chunk, never overwriting it.
       const part = b64.slice(k * CHUNK, (k + 1) * CHUNK);
@@ -311,7 +312,7 @@ export async function cloudSave(period, blobs, summary, onProgress, baseRev, opt
       if (ex.exists()) {
         if (ex.data().d !== part) throw new Error(`Chunk ${id} đã tồn tại nhưng nội dung không khớp content hash – dừng commit để bảo vệ revision history.`);
       } else { await F.setDoc(ref, { d: part }); written.push(id); }
-    }
+    });
     manifest[name] = m;
   }
   const manifestHash = await sha(JSON.stringify(manifest));
@@ -413,16 +414,33 @@ export async function cloudMeta(period) {
 }
 
 /** names (optional, v1.14.86): load only these blobs – a check of another period needs a few blobs, not its ERP datasets. */
+// v1.18.0 (audit PRF-01): chunk reads / writes run CHUNK_PARALLEL at a time instead of one after another.
+export const CHUNK_PARALLEL = 6;
+/** Run fn over items with at most `limit` calls in flight; results keep the input order; the first error rejects. */
+export async function inParallel(items, limit, fn) {
+  const out = new Array(items.length); let next = 0;
+  const worker = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
 export async function cloudLoad(period, onProgress, names = null) {
   const meta = await cloudMeta(period);
   if (!meta) return null;
   const out = {};
   const want = names ? new Set(names) : null;
-  for (const [name, m] of Object.entries(meta.blobs || {})) {
-    if (want && !want.has(name)) continue;
-    onProgress && onProgress(`Đang tải ${name}…`);
-    let b64 = '';
-    for (let k = 0; k < m.n; k++) { const s = await fb.F.getDoc(cdoc(period, chunkId(name, m, k))); if (!s.exists()) throw new Error(`Thiếu dữ liệu ${name} (phần ${k + 1}/${m.n}) trên cloud.`); b64 += s.data().d; }
+  const list = Object.entries(meta.blobs || {}).filter(([name]) => !want || want.has(name));
+  // every chunk of every wanted blob, read in parallel; each blob is reassembled in chunk order
+  const jobs = list.flatMap(([name, m]) => Array.from({ length: m.n }, (_, k) => ({ name, m, k })));
+  let done = 0;
+  const parts = await inParallel(jobs, CHUNK_PARALLEL, async ({ name, m, k }) => {
+    const s = await fb.F.getDoc(cdoc(period, chunkId(name, m, k)));
+    if (!s.exists()) throw new Error(`Thiếu dữ liệu ${name} (phần ${k + 1}/${m.n}) trên cloud.`);
+    done++; onProgress && onProgress(`Đang tải ${name}… (${done}/${jobs.length})`);
+    return s.data().d;
+  });
+  let at = 0;
+  for (const [name, m] of list) {
+    const b64 = parts.slice(at, at + m.n).join(''); at += m.n;
     const json = await gunzip(fromB64(b64));
     if (m.hash && (await sha(json)) !== m.hash) throw new Error(`Dữ liệu ${name} trên cloud không khớp mã kiểm tra.`);
     out[name] = JSON.parse(json);
