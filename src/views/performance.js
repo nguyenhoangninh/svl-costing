@@ -1,5 +1,5 @@
 // Read-only analytics. Each month has a single source, with no inferred FIFO costs.
-import {customerPL,productPL} from '../engine/custpl.js';
+import {customerPL,productPL,custKey} from '../engine/custpl.js';
 import {invoiceDetail} from '../engine/dashboard-intelligence.js';
 import {getLang} from '../i18n.js';
 
@@ -14,7 +14,7 @@ export function aggregate(rows){
   const valid=rows.filter(x=>x?.gp!=null);
   if(!valid.length)return null;
   const net=sum(valid,'net'),gp=sum(valid,'gp');
-  return {net,gp,cogs:sum(valid,'cogs'),qty:sum(valid,'qty'),gpPct:net?gp/net:null};
+  return {net,gp,cogs:sum(valid,'cogs'),qty:sum(valid,'qty'),gpPct:Math.abs(net)>1?gp/net:null};
 }
 const fmt=(n,p=false)=>Number.isFinite(n)?(p?100*n:n).toLocaleString('en-US',{maximumFractionDigits:p?1:2})+(p?'%':''):'—';
 const cell=(v)=>'<td>'+v+'</td>';
@@ -57,16 +57,16 @@ function invoices(res,key,id,esc){
     lots.get(d.line).push([d.srcPeriod,d.lid,d.pc,fmt(d.qty),fmt(d.tot)].join(' · '));
   }
   const lines=invoiceDetail(res).map((r,i)=>{
-    if(id&&(key==='prod'?r.product.trim().toUpperCase()!==id.toUpperCase():r.customer!==id))return '';
+    if(id&&(key==='prod'?r.product.trim().toUpperCase()!==id.toUpperCase():custKey(r.customer)!==custKey(id)))return '';
     const s=res.sales[i];
-    return '<tr>'+[r.invoice,r.customer,r.product,r.account,fmt(r.quantity),fmt(r.revenue),fmt(r.cogs),fmt(r.profit),r.status].map(v=>cell(esc(String(v)))).join('')+cell((lots.get(s.seq)||[r.lot||'—']).map(v=>esc(v)).join('<br>'))+'</tr>';
+    return '<tr>'+[r.invoice,r.customer,r.product,r.account,fmt(r.quantity),fmt(r.revenue),fmt(r.cogs),fmt(r.profit),r.status].map(v=>cell(esc(String(v)))).join('')+cell((lots.get(s.seq)||[r.lot||s.returnLid||'—']).map(v=>esc(v)).join('<br>'))+'</tr>';
   }).join('');
   return table(['Invoice',tr('Khách hàng','Customer'),tr('Mã SP','SKU'),'TK','Qty','VND','COGS','GP','Status','FIFO · Period / Lot / PC / Qty / VND'],lines);
 }
 export function performance(el,ctx,state,refresh){
   const root=el.querySelector('#pf');
   if(!root)return;
-  const {period,get,db,esc}=ctx;
+  const {period,get,db,esc,local=new Set()}=ctx;
   const dates=months(period,state.calendar);
   const series=dates.map(p=>{
     const res=get(p),pl=customerPL(res);
@@ -83,19 +83,21 @@ export function performance(el,ctx,state,refresh){
     if(key)series.forEach(({res},i)=>{
       if(!res?.totals || !Array.isArray(res.sales))return;
       for(const r of (key==='prod'?productPL(res):customerPL(res)).rows){
-        const id=r[key];
-        if(!groups.has(id))groups.set(id,{id,name:r.name,rows:Array(series.length).fill(null)});
+        const id=key==='cust'?custKey(r.cust):r.prod;
+        if(!groups.has(id))groups.set(id,{id,label:r[key],name:r.name,rows:Array(series.length).fill(null)});
         groups.get(id).rows[i]=r;
       }
     });
     const picked=groups.get(state.id);
+    if(state.id&&!picked){state.id='';state.month=null;}
     const rows=picked?series.map(({p,res},i)=>({p,res,...picked.rows[i]})):series;
     const total=aggregate(rows),has=rows.filter(x=>x.net!=null);
     let out='<header><div><small>SVL / BUSINESS PERFORMANCE</small><h2>'+dates[0]+' → '+period+'</h2></div><div>'+button('year','fy','FY · Apr–Mar',!state.calendar)+button('year','cy','Jan–Dec',state.calendar)+'</div></header>'+
       '<div class="pf-tools">'+button('tab','',tr('Tổng quan','Overview'),!key)+button('tab','prod',product,key==='prod')+button('tab','cust',customer,key==='cust')+
       '<span>STEP 5 · '+valid.length+'/'+dates.length+' '+tr('tháng · GP và COGS lũy kế chỉ tính kỳ có STEP 5','months · YTD GP and COGS cover STEP 5 periods only')+'</span></div>';
+    if(dates.some(p=>local.has(p)))out+='<p class="pf-alert">'+tr('STEP 5 chưa xác minh trên cloud · ','STEP 5 unverified on cloud · ')+dates.filter(p=>local.has(p)).join(', ')+'</p>';
     if(key)out+='<p>'+tr('Chi tiết chỉ gồm STEP 5, loại trừ tiêu dùng nội bộ. Chọn tên để xem xu hướng, chọn ô để xem hóa đơn.','STEP 5 only, excluding internal consumption. Select a name for trends or a cell for invoices.')+'</p>';
-    if(picked)out+='<h3>'+esc(picked.id)+' '+button('clear','','×')+'</h3>';
+    if(picked)out+='<h3>'+esc(picked.label)+' '+button('clear','','×')+'</h3>';
     if(!key||picked){
       const now=rows.at(-1),prev=rows.at(-2);
       const warnings=[];
@@ -107,7 +109,8 @@ export function performance(el,ctx,state,refresh){
       out+=plot(rows);
       const cells=r=>[fmt(r.net),fmt(r.cogs),fmt(r.gp),fmt(r.gpPct,true)].map(cell).join('');
       out+=table([tr('Tháng','Month'),rev+' · VND','COGS','GP','GP %','Δ '+rev+' MoM','Δ GP MoM',tr('Nguồn','Source')],rows.map((r,i)=>'<tr>'+cell(r.gp!=null?button('month',i,r.p):r.p)+cells(r)+cell(fmt(change(r.net,rows[i-1]?.net),true))+cell(fmt(change(r.gp,rows[i-1]?.gp),true))+cell(r.gp!=null?'STEP 5':r.net!=null?'Sales DB':'—')+'</tr>').join('')+
-        '<tr class="pf-total">'+cell('YTD · '+has.length+'/'+dates.length)+cells({...total,net:has.length?sum(has,'net'):null})+'<td colspan="3">GP % = Σ GP / Σ '+rev+' (STEP 5)</td></tr>');
+        (has.length>rows.filter(x=>x.gp!=null).length?'<tr class="pf-total">'+cell('YTD · '+has.length+'/'+dates.length)+cell(fmt(sum(has,'net')))+'<td colspan="6">STEP 5 + Sales DB</td></tr>':'')+
+        '<tr class="pf-total">'+cell('YTD · STEP 5')+cells(total||{})+'<td colspan="3">GP % = Σ GP / Σ '+rev+' (STEP 5)</td></tr>');
     }
     if(state.month!=null&&series[state.month]?.res)out+='<h3>'+dates[state.month]+' · Invoice / FIFO '+button('close','','×')+'</h3>'+invoices(series[state.month].res,key,picked?.id,esc);
     if(key){
@@ -122,7 +125,7 @@ export function performance(el,ctx,state,refresh){
         obj.base=r?.net;
       }
       const ranked=list.filter(o=>o.score!=null&&(!state.floor||o.base>=state.floor)).sort((a,b)=>b.score-a.score);
-      const link=o=>button('pick',o.id,esc(o.id),state.id===o.id);
+      const link=o=>button('pick',o.id,esc(o.label),state.id===o.id);
       const rank=(items,title)=>'<div><h3>'+title+'</h3>'+items.map(o=>'<div>'+link(o)+'<strong>'+fmt(o.score,state.rank==='gpPct')+'</strong></div>').join('')+'</div>';
       out+='<div class="pf-tools">'+select('rank',{net:rev,gp:'GP',gpPct:'GP %',delta:'Δ GP MoM'})+select('scope',{month:period,...(state.rank==='delta'?{}:{ytd:'YTD'})})+select('n',{5:'Top 5',10:'Top 10',20:'Top 20'})+'<label>'+tr('DT tối thiểu','Min revenue')+' <input data-opt="floor" type="number" min="0" value="'+state.floor+'"> VND</label></div><div class="pf-ranks">'+rank(ranked.slice(0,state.n),'Top')+rank(ranked.reverse().slice(0,state.n),'Bottom')+'</div>';
       if(key==='cust')for(const f of ['asp','unit','profit','qty'])delete labels[f];

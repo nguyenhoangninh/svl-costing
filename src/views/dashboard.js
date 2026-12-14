@@ -3,7 +3,7 @@
 //   filter bar (khách hàng · sản phẩm) · 6 KPI cards with the change against the previous period · monthly trend
 //   (Sales / Returns Database, GP from the periods that have STEP 5 on this device) · revenue plan gauge · GP % by customer ·
 //   top products · top customers · revenue mix · lowest GP % · detail tables · checks.
-import { customerPL, productPL, filterRes, monthlyRevenue, prevMonth, growth, NO_PROD } from '../engine/custpl.js';
+import { customerPL, productPL, filterRes, monthlyRevenue, prevMonth, growth, NO_PROD, custKey } from '../engine/custpl.js';
 import { journalCheck } from '../engine/journal.js';
 import { dashboardQuality, comparableAverageUnit, applyCustMap } from '../engine/dashboard-quality.js';
 import { invoiceDetail, gpBridge, profitSignals } from '../engine/dashboard-intelligence.js';
@@ -23,6 +23,7 @@ const F = { period: '', cust: '', prod: '', detail: false };   // filters of the
 const HIST = new Map();                          // other periods → their STEP 5 result (null when none on this device)
 const PREVSRC = { period: '', source: '', verified: false, rev: null, error: '', offline: false }; // where the previous-period comparison came from (v1.14.86, NEW-05)
 let loading = '';
+const unverified=new Set();
 
 const esc = (v) => A.esc(v);
 const money = (v) => A.fmtNum(v);
@@ -183,18 +184,21 @@ async function loadHistory(period, el) {
   try {
     for (const p of todo) {
       let r = null;
-      // STEP 5 of the period on this device; the previous period is also looked up on the cloud when this device has nothing
-      if (A.readPeriod) {
-        // v1.14.86 (audit NEW-05): the comparison period is read as the cloud holds it now (verified), not from a stale cache
-        try { const rv = await A.readPeriod(p, ['step5']); r = rv.d && rv.d.step5; if(p===prev && period===F.period){ PREVSRC.period = p; PREVSRC.source = rv.source; PREVSRC.verified = !!rv.verified; PREVSRC.rev = rv.rev ?? null; PREVSRC.error = rv.error || ''; PREVSRC.offline = !!rv.offline; } } catch (e) { r = null; if(p===prev && period===F.period){ PREVSRC.period = p; PREVSRC.verified = false; PREVSRC.error = (e && e.message) || String(e); } }
-      } else {
-        try { r = A.loadStep5 ? await A.loadStep5(p) : null; } catch { r = null; }
-      }
+      let info;
+      try {
+        info=A.readPeriod ? await A.readPeriod(p, ['step5']) : {d:{step5:await A.loadStep5?.(p)},offline:true};
+        r=info.d?.step5;
+      } catch(e) { info={error:e?.message||String(e)}; }
       if(period!==F.period)return;
+      if(r && !info.verified)unverified.add(p);
+      if(p===prev && A.readPeriod)Object.assign(PREVSRC,{
+        period:p,source:info.source,verified:!!info.verified,rev:info.rev??null,
+        error:info.error||'',offline:!!info.offline
+      });
       HIST.set(p, r && r.period === p ? r : null);
     }
   } finally { if(loading===period)loading = ''; }
-  if (el.isConnected && A.S.period === period) view(el);
+  if (el.isConnected && A.S.period === period && el.querySelector('#pf')) view(el);
 }
 
 /** Where the previous-period comparison came from (v1.14.86, NEW-05). */
@@ -213,17 +217,25 @@ export function view(el) {
   const S = A.S; const D5 = A.derived().d5; const resRaw = D5 ? D5.res : null;
   // v1.18.0 (audit NEW-03): verified customer-name merges apply to the dashboard figures only (JE07 / exports unchanged)
   const res0 = applyCustMap(resRaw, S.d.custMap);
-  if (F.period !== S.period) { F.period = S.period; F.cust = ''; F.prod = ''; HIST.clear(); Object.assign(PREVSRC, { period: '', source: '', verified: false, rev: null, error: '', offline: false }); }
+  if (F.period !== S.period) { F.period = S.period; F.cust = ''; F.prod = ''; HIST.clear(); unverified.clear(); Object.assign(PREVSRC, { period: '', source: '', verified: false, rev: null, error: '', offline: false }); }
   const signature=JSON.stringify([S.period,F.cust,F.prod]);
   if(pf.signature!==signature)Object.assign(pf,{signature,id:'',month:null});
   const history=p=>applyCustMap(HIST.get(p),S.d.custMap);
-  const panel=db=>performance(el,{period:S.period,db,esc,get:p=>filterRes(p===S.period?res0:history(p),F)},pf,()=>view(el));
+  const panel=db=>performance(el,{period:S.period,db,esc,local:unverified,get:p=>filterRes(p===S.period?res0:history(p),F)},pf,()=>view(el));
+  const revenue=()=>{
+    const aliases=new Map((S.d.custMap?.rows||[]).map(r=>[custKey(r.from),r.to]));
+    const mapped=book=>!F.cust||!aliases.size||!book?.rows?book:{...book,rows:book.rows.map(r=>{
+      const name=aliases.get(custKey(r.customer));
+      return name?{...r,customer:name}:r;
+    })};
+    return monthlyRevenue(mapped(S.d.salesDB),mapped(S.d.returnsDB),F);
+  };
   const full = customerPL(res0);
   const head = (right) => `<header class="ph dx-head"><div><h1>Dashboard điều hành · Doanh thu & lãi gộp</h1><p class="lead">Kỳ ${esc(S.period)} · theo khách hàng và sản phẩm · lấy từ STEP 5 (FIFO COGS). Lãi gộp = doanh thu thuần − giá vốn; chưa trừ dự phòng TK 2294 (màn 5P).</p></div>${right || ''}</header>`;
   if (!full) {
     el.innerHTML = `<section class="page">${head('')}${A.emptyNote('Chưa có kết quả FIFO COGS (STEP 5.2) của kỳ này nên chưa có doanh thu và giá vốn theo khách hàng.', 'step5', 'Mở STEP 5.2')}<section id="pf"></section></section>`;
     F.cust=F.prod='';
-    panel(monthlyRevenue(S.d.salesDB,S.d.returnsDB,F));
+    panel(revenue());
     loadHistory(S.period,el);
     return;
   }
@@ -238,7 +250,7 @@ export function view(el) {
   const prev = prevMonth(S.period);
 
   // ---- comparisons: previous period (STEP 5 when available, else the Sales Database), same month last year (Sales Database)
-  const db = monthlyRevenue(S.d.salesDB, S.d.returnsDB, F);
+  const db = revenue();
   const prevRes = history(prev) || null;
   const comparisonSource = prevRes ? 'STEP 5 kỳ trước' : 'Sales Database kỳ trước · chỉ dùng đối chiếu doanh thu';
   const pT = totalsOf(prevRes);
