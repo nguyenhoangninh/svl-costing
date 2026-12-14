@@ -1,6 +1,9 @@
 // v1.14.59: English UI strings. Keys are the Vietnamese text as rendered (trimmed, single spaces), numbers replaced by {#}.
 // Generated from a crawl of every screen and tab; values keep {#} in the same order.
 export const EN = {
+"Final closing qty < 0 hoặc giá trị âm": "Negative closing quantity or amount",
+"Kiểm tra từng lô PC": "Checks by PC lot",
+"Không xác minh được kỳ trước. Chưa chuyển WIP.": "Could not verify the previous period. WIP was not carried forward.",
 "Tên chỉ khác chữ hoa / khoảng trắng đã tự cộng chung. Tên khác hẳn nhưng là cùng một khách hàng (đã xác minh mã khách hàng) có thể gộp ở đây để dashboard cộng chung. Kết quả STEP {#}, bút toán JE{#} theo khách hàng và các file xuất giữ nguyên tên như dữ liệu nhập. Danh sách gộp chuyển sang các kỳ sau.": "Names that differ only by case / spacing are already added together. Names that differ otherwise but are one customer (customer code verified) can be merged here so the dashboard adds them together. The STEP {#} result, JE{#} by customer and the exports keep the names as imported. The merge list carries to later periods.",
 "Gộp tên": "Merge name",
 "vào": "into",
@@ -93,7 +96,9 @@ export const EN = {
 "Dự phòng giảm giá thành phẩm": "Finished-goods write-down provision",
 "NRV RECORDED cần tham chiếu kế toán / số bút toán (Journal No.).": "NRV RECORDED needs an accounting reference or journal number (Journal No.).",
 "Điền tham chiếu kế toán, ngày ghi sổ, người ghi sau khi đã hạch toán trên FAST.": "Fill in the accounting reference, posting date and the person who posted it after booking in FAST.",
+"Điền tham chiếu kế toán, ngày ghi sổ trong kỳ, người ghi sau khi đã hạch toán trên FAST.": "Fill in the accounting reference, posting date within the current period and the person who posted it after booking in FAST.",
 "DIRECT_632 chỉ là đề xuất hạch toán – không vào PC-P hay WIP Allocation. Điền tham chiếu kế toán, ngày ghi sổ, người ghi sau khi đã hạch toán trên FAST.": "DIRECT_632 is only a posting proposal – it does not enter PC-P or WIP Allocation. Fill in the accounting reference, posting date and the person who posted it after booking in FAST.",
+"DIRECT_632 chỉ là đề xuất hạch toán – không vào PC-P hay WIP Allocation. Điền tham chiếu kế toán, ngày ghi sổ trong kỳ, người ghi sau khi đã hạch toán trên FAST.": "DIRECT_632 is only a posting proposal – it does not enter PC-P or WIP Allocation. Fill in the accounting reference, posting date within the current period and the person who posted it after booking in FAST.",
 // v1.14.75: material consumption (632 / 152) kept out of Material WIP
 "Opening WIP + MI + Stock Out − PC − MR = Closing WIP ERP theo từng vật tư. FG Stock Out và Stock Out tiêu hao (Nợ {#} / Có {#}) không đi vào WIP.": "Opening WIP + MI + Stock Out − PC − MR = ERP closing WIP per material. FG Stock Out and Stock Out marked as consumption (Dr {#} / Cr {#}) do not go into WIP.",
 "Tiêu hao NVL ngoài WIP ({#} / {#})": "Material consumption outside WIP ({#} / {#})",
@@ -497,6 +502,7 @@ export const EN = {
 "Cổng đóng kỳ: BLOCK": "Month-close gate: BLOCK",
 "Cột Override Treatment là ô nhập duy nhất (FIFO COGS / NO COGS / REVIEW), giữ theo Line Key khi chạy lại. Thay đổi có hiệu lực ở lần RUN FIFO COGS tiếp theo.": "The Override Treatment column is the only input (FIFO COGS / NO COGS / REVIEW), kept by Line Key on re-run. Changes take effect at the next RUN FIFO COGS.",
 "DIRECT_{#} chỉ là đề xuất hạch toán – không vào PC-P hay WIP Allocation. Điền Accounting Ref, ngày ghi sổ, người ghi sau khi đã hạch toán trên FAST.": "DIRECT_{#} is only a posting proposal – it does not go into PC-P or WIP Allocation. Fill in Accounting Ref, posting date and poster after posting in FAST.",
+"DIRECT_{#} chỉ là đề xuất hạch toán – không vào PC-P hay WIP Allocation. Điền Accounting Ref, ngày ghi sổ trong kỳ, người ghi sau khi đã hạch toán trên FAST.": "DIRECT_{#} is only a posting proposal – it does not go into PC-P or WIP Allocation. Fill in Accounting Ref, posting date within the current period and poster after posting in FAST.",
 "DIRECT_{#} chờ ghi sổ": "DIRECT_{#} awaiting posting",
 "Danh mục {#} báo cáo bắt buộc": "Required reports ({#})",
 "Diễn giải": "Description",
@@ -650,6 +656,7 @@ export const EN = {
 "Import dữ liệu ERP": "ERP data import",
 "Import file FG đầu kỳ…": "Import opening FG file…",
 "Import nhận file Costing Master tháng trước (sheet {#}_WIP_ALLOCATION hoặc WIP_OPENING), file WIP cũ (sheet \"WIP- ONLY RM\") hoặc bất kỳ bảng nào có cột Item/Material Code, Closing/Opening Qty và Amount.": "Import accepts last month's Costing Master file (sheet {#}_WIP_ALLOCATION or WIP_OPENING), the old WIP file (sheet \"WIP- ONLY RM\"), or any table with Item/Material Code, Closing/Opening Qty and Amount columns.",
+"Import nhận file Costing Master tháng trước (ưu tiên {#}_WIP_CARRY, sau đó {#}_WIP_ALLOCATION hoặc WIP_OPENING), file WIP cũ (sheet \"WIP- ONLY RM\") hoặc bất kỳ bảng nào có cột Item/Material Code, Closing/Opening Qty và Amount.": "Import accepts last month's Costing Master file (use {#}_WIP_CARRY first, then {#}_WIP_ALLOCATION or WIP_OPENING), the old WIP file (sheet \"WIP- ONLY RM\"), or any table with Item/Material Code, Closing/Opening Qty and Amount columns.",
 "Import từ file…": "Import from file…",
 "JOB CODE MK* (kèm SVL-MK)": "JOB CODE MK* (incl. SVL-MK)",
 "JOB CODE VE* (kèm SVL-VE)": "JOB CODE VE* (incl. SVL-VE)",
