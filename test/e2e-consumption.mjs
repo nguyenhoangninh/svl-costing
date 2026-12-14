@@ -7,10 +7,17 @@ import { chromium } from 'playwright';
 import { installFakeFirebase } from './support/fake-firebase.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { writeSynthErp, writeSynthInputs } from './support/synth-files.mjs';
 
-const [, , base = 'http://127.0.0.1:8765/', erpDir = '../fixtures/erp', wbPath = '../costing.xlsm'] = process.argv;
-const files = fs.readdirSync(erpDir).filter((f) => f.endsWith('.xlsx')).map((f) => path.join(erpDir, f));
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+// v1.17.0 (audit TST-01): without the company workbook (CI) it runs on synthetic ERP reports and Opening WIP.
+const [, , base0 = 'http://127.0.0.1:8765/', erpDir = '../fixtures/erp', wbPath = '../costing.xlsm'] = process.argv;
+const legacy = fs.existsSync(wbPath) && fs.existsSync(erpDir);
+const tmp = legacy ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'svl-e2e-cons-'));
+const files = legacy ? fs.readdirSync(erpDir).filter((f) => f.endsWith('.xlsx')).map((f) => path.join(erpDir, f)) : writeSynthErp(path.join(tmp, 'erp'), { rework: false, negative: false });
+const inp = legacy ? null : await writeSynthInputs(path.join(tmp, 'inputs'));
+const base = legacy ? base0 : base0 + (base0.includes('?') ? '&' : '?') + 'sandbox=1';
+const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? { executablePath: '/opt/pw-browsers/chromium' } : {});
 // serviceWorkers: 'block' — the app's service worker would answer the SDK imports from its cache and bypass the stand-in
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 // the ERP anomaly confirmation asks for a note (prompt); the test gives one
@@ -24,7 +31,7 @@ const ok = (label, cond, extra = '') => { n++; if (!cond) fail++; console.log(`$
 const page = await context.newPage();
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('ERR_TUNNEL') && !m.text().includes('Failed to load resource')) errors.push('console: ' + m.text()); });
-await installFakeFirebase(page);
+if (legacy) await installFakeFirebase(page);
 
 /** vi-VN number text ("202.200", "-20.786.171,66") to a number */
 const amt = (s) => Number(String(s).replace(/\s/g, '').replace(/\./g, '').replace(',', '.'));
@@ -50,12 +57,17 @@ async function journal() {
 }
 
 // ---------- load: workbook (opening WIP, settings) then the ERP reports
-await page.goto(base + '#settings');
-await page.waitForFunction(() => document.querySelector('#account')?.textContent?.includes('admin.test'), null, { timeout: 30000 });
-await page.waitForSelector('#f-xlsm', { state: 'attached' });
-await page.setInputFiles('#f-xlsm', wbPath);
-await page.waitForSelector('#mig table', { timeout: 240000 });
-await sleep(1500);
+if (legacy) {
+  await page.goto(base + '#settings');
+  await page.waitForFunction(() => document.querySelector('#account')?.textContent?.includes('admin.test'), null, { timeout: 30000 });
+  await page.waitForSelector('#f-xlsm', { state: 'attached' });
+  await page.setInputFiles('#f-xlsm', wbPath);
+  await page.waitForSelector('#mig table', { timeout: 240000 });
+  await sleep(1500);
+} else {
+  await page.goto(base); await page.waitForSelector('#f-new');
+  await page.fill('#f-new input[name=p]', '2026-08'); await page.click('#f-new button'); await page.waitForSelector('.kpis');
+}
 await go('#step1');
 await page.waitForSelector('#f-files', { state: 'attached', timeout: 30000 });
 await page.setInputFiles('#f-files', files);
@@ -70,12 +82,20 @@ for (let i = 0; i < 8; i++) {
   await sleep(500);
 }
 
+if (!legacy) { // synthetic Opening WIP (the workbook brings it in the company run)
+  await go('#opening'); await page.waitForSelector('#f-open', { state: 'attached' });
+  await page.setInputFiles('#f-open', inp.wipFile); await sleep(1500);
+  await settle(); await page.click('[data-act=validate-wip]'); await sleep(800);
+}
 // ---------- STEP 2 and STEP 3 on the imported reports
 await go('#step2');
 await page.waitForSelector('[data-act="run-step2"]', { timeout: 60000 });
 await settle(); await clearToasts(); await page.click('[data-act="run-step2"]');
 const s2first = await toastOf(/STEP 2 xong|STEP 2 dừng|STEP 2 bị chặn/);
 ok('STEP 2 runs on the imported reports', !!s2first && /STEP 2 xong/.test(s2first), s2first || 'no toast');
+// synthetic data: STEP 2 uses a fallback allocation the reviewer approves (as in e2e-synthetic)
+const approveFallback = async () => { await settle(); if (await page.$('[data-act=approve-step2-fallback]')) { await page.click('[data-act=approve-step2-fallback]'); await sleep(800); } };
+await approveFallback();
 await page.waitForSelector('input[data-cons]', { state: 'attached', timeout: 60000 });
 const pick = await page.evaluate(() => {
   // a line with a non-zero amount (zero is shown as "–"), T first
@@ -119,7 +139,17 @@ await go('#step2');
 await page.waitForSelector('[data-act="run-step2"]', { timeout: 60000 });
 await settle(); await clearToasts(); await page.click('[data-act="run-step2"]');
 const s2again = await toastOf(/STEP 2 xong|STEP 2 dừng|STEP 2 bị chặn/);
-ok('STEP 2 re-run mentions STEP 3 was rebuilt', !!s2again && /STEP 3 đã tính lại theo STEP 2 mới\./.test(s2again), s2again || 'no toast');
+await approveFallback();
+if (legacy || !/STEP 3 cũ đã bỏ/.test(s2again || '')) ok('STEP 2 re-run mentions STEP 3 was rebuilt', !!s2again && /STEP 3 đã tính lại theo STEP 2 mới\./.test(s2again), s2again || 'no toast');
+else {
+  // synthetic: the re-run needs the fallback approval again, so STEP 3 is dropped (never kept stale) and run after it
+  ok('STEP 2 re-run drops the old STEP 3 while the fallback waits for approval', true, s2again);
+  await go('#step3'); await page.waitForSelector('[data-act="run-step3"]', { timeout: 60000 });
+  await settle(); await clearToasts(); await page.click('[data-act="run-step3"]');
+  const s3again = await toastOf(/STEP 3 xong|STEP 3 dừng/);
+  ok('STEP 3 runs again on the new STEP 2', !!s3again && /STEP 3 xong/.test(s3again), s3again || 'no toast');
+  await go('#step2'); await page.waitForSelector('#cons-stats', { timeout: 60000 });
+}
 const posted = await page.$eval('#cons-stats tr.tot td:last-child', (td) => td.textContent.trim());
 ok('STEP 2 posts the marked line to 632 / 152', amt(posted) === lineAmt, `posted ${posted} vs line ${pick.text}`);
 

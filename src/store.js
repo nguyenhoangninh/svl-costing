@@ -256,6 +256,24 @@ export class ConflictError extends Error {
  * only succeeds while the cloud revision is still baseRev; otherwise ConflictError and nothing becomes visible.
  */
 /** opts.keepAllExcept: reuse the cloud manifest for every blob except the listed ones (REOPEN may change only 'closed'). */
+// v1.17.0 (audit SYN-01): a commit whose reply was lost may still have landed. Before committing, this device notes the
+// revision it is about to write; a later save that finds exactly that revision (same number, same manifest, same user)
+// on the cloud knows it is its own write, not another session's, and continues on top of it instead of a conflict.
+const pendKey = (period) => `svl.pendingCommit.${period}`;
+function pendingCommit(period) { try { return JSON.parse(localStorage.getItem(pendKey(period)) || 'null'); } catch { return null; } }
+function setPendingCommit(period, v) { try { if (v) localStorage.setItem(pendKey(period), JSON.stringify(v)); else localStorage.removeItem(pendKey(period)); } catch { /* storage unavailable */ } }
+/** true when the cloud head is the revision this device committed without receiving the reply. */
+export function isOwnLandedCommit(cur, pend, email) {
+  return !!(cur && pend && cur.rev === pend.rev && cur.manifestHash === pend.manifestHash
+    && String(cur.updatedBy || '').toLowerCase() === String(email || '').toLowerCase() && pend.by === String(email || '').toLowerCase());
+}
+/** The live watcher saw this revision: if it is this device's own landed commit (lost reply), forget the note and say so. */
+export function claimOwnLandedCommit(period, meta) {
+  const pend = pendingCommit(period);
+  if (!cloud.user || !isOwnLandedCommit(meta, pend, cloud.user.email)) return false;
+  setPendingCommit(period, null);
+  return true;
+}
 export async function cloudSave(period, blobs, summary, onProgress, baseRev, opts = {}) {
   if (!cloud.user) throw new Error('Chưa đăng nhập.');
   const F = fb.F;
@@ -263,7 +281,13 @@ export async function cloudSave(period, blobs, summary, onProgress, baseRev, opt
   const cur = snap.exists() ? snap.data() : null;
   const curRev = cur ? cur.rev || 0 : 0;
   // baseRev: number (cloud revision last loaded/saved here) or, for devices synced before revisions existed, the cloud updatedAt string
-  const baseOK = !cur || (typeof baseRev === 'number' && curRev === baseRev) || (typeof baseRev === 'string' && !cur.rev && cur.updatedAt === baseRev);
+  let baseOK = !cur || (typeof baseRev === 'number' && curRev === baseRev) || (typeof baseRev === 'string' && !cur.rev && cur.updatedAt === baseRev);
+  let recoveredRev = null;
+  if (!baseOK) {
+    const pend = pendingCommit(period);
+    if (typeof baseRev === 'number' && pend && pend.baseRev === baseRev && isOwnLandedCommit(cur, pend, cloud.user.email)) { baseOK = true; recoveredRev = curRev; }
+  }
+  setPendingCommit(period, null);
   if (!baseOK) throw new ConflictError(cur);
   const old = cur ? cur.blobs || {} : {};
   const manifest = {}; const written = [];
@@ -332,10 +356,20 @@ export async function cloudSave(period, blobs, summary, onProgress, baseRev, opt
     t.set(rdoc(period, revisionId), { period, rev: meta.rev, previousRev: curRev, manifestHash, blobs: manifest, summary: meta.summary, by: cloud.user.email.toLowerCase(), role: cloud.role, at: F.serverTimestamp(), clientAt: meta.updatedAt , ...(meta.transition ? { transition: meta.transition } : {})});
     if (includeNotice) t.set(F.doc(fb.fs, 'svl_costing_notifications', `${period}_${meta.rev}`), announcement);
   });
+  setPendingCommit(period, { rev: meta.rev, manifestHash, by: cloud.user.email.toLowerCase(), baseRev: curRev, at: meta.updatedAt });
   try {
     try {
       await commitRevision(announcement && cloud.noticesSupported !== false);
     } catch (firstError) {
+      // v1.17.0 (audit SYN-01): the reply was lost but the revision may have landed – check before reporting a failure
+      if (firstError && firstError.name !== 'ConflictError' && firstError.code !== 'permission-denied') {
+        const landed = await F.getDoc(pdoc(period)).catch(() => null);
+        if (landed && landed.exists() && isOwnLandedCommit(landed.data(), { rev: meta.rev, manifestHash, by: cloud.user.email.toLowerCase() }, cloud.user.email)) {
+          setPendingCommit(period, null);
+          return { ...meta, landedAfterLostReply: true, recoveredRev };
+        }
+        throw firstError;
+      }
       // Safe migration: if the new notification Rules have NOT been deployed yet, do not block
       // accounting saves/CLOSE. Retry the immutable revision WITHOUT a notification and surface a
       // warning; no optimistic event is emitted. A genuine period/rules permission error still fails.
@@ -359,7 +393,8 @@ export async function cloudSave(period, blobs, summary, onProgress, baseRev, opt
   // Do not sweep superseded content-addressed chunks: immutable revision manifests may still reference them.
   // Retention can be managed by a separate archival policy after the accounting retention period.
   if (announcement && cloud.noticesSupported === false) meta.noticeDisabled = true;
-  return meta;
+  setPendingCommit(period, null);
+  return recoveredRev !== null ? { ...meta, recoveredRev } : meta;
 }
 // DATA-02/03: do not sweep chunks. Immutable revision manifests may reference
 // chunks absent from the current period pointer. Purge requires a separate,

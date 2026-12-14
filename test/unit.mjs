@@ -631,6 +631,16 @@ for (const ic of man.icons) eq(`manifest icon ${ic.src} exists`, fs.existsSync(p
   eq('3B v1.16.0: carryForward moves period FOC confirmations into the new ERP MAP (rows copied, previous period untouched)', [cf.erpMap.rows.find((r) => r.code === 'Z2').foc, cf.erpMap.rows.find((r) => r.code === 'Z2').focNote, prevD.erpMap.rows[1].foc, cf.erpMap.rows[0] !== prevD.erpMap.rows[0]], ['Y', 'FOC tape', undefined, true]);
 }
 
+// ---- v1.17.0 (audit SYN-01) a lost-reply commit is recognised only when it is exactly this device's own revision
+{
+  const { isOwnLandedCommit } = await import('../src/store.js');
+  const pend = { rev: 5, manifestHash: 'abc', by: 'a@x.com', baseRev: 4 };
+  eq('SYN-01: same rev, manifest and user → own landed commit', isOwnLandedCommit({ rev: 5, manifestHash: 'abc', updatedBy: 'A@x.com' }, pend, 'a@x.com'), true);
+  eq('SYN-01: another manifest at the same rev → not ours (real conflict)', isOwnLandedCommit({ rev: 5, manifestHash: 'zzz', updatedBy: 'a@x.com' }, pend, 'a@x.com'), false);
+  eq('SYN-01: same manifest written by another user → not ours', isOwnLandedCommit({ rev: 5, manifestHash: 'abc', updatedBy: 'b@x.com' }, pend, 'a@x.com'), false);
+  eq('SYN-01: no pending note → not ours', isOwnLandedCommit({ rev: 5, manifestHash: 'abc', updatedBy: 'a@x.com' }, null, 'a@x.com'), false);
+}
+
 // ---- v1.16.0 (audit ACC-07 / ACC-09 / CTL-01) held negative WIP register, allocation pre-check, checkpoints by number
 {
   const B3 = await import('../src/engine/step3b.js');

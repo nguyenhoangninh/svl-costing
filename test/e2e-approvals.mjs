@@ -9,15 +9,32 @@ import { chromium } from 'playwright';
 import { installFakeFirebase } from './support/fake-firebase.mjs';
 import { approvalDocId, ACTION_MANUAL_COST } from '../src/engine/approvals.js';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import XLSX from '../lib/xlsx.mjs';
+import { ser } from './support/synth-data.mjs';
+import { prepareClosablePeriod } from './support/synth-flow.mjs';
 
-const [, , base = 'http://127.0.0.1:8765/', wbPath = '/home/claude/costing.xlsm', outDir = '.', retPath] = process.argv;
-if (!retPath) { console.error('Thiếu đường dẫn file hàng trả lại (tham số thứ 4).'); process.exit(2); }
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+// v1.17.0 (audit TST-01): without the company workbook (CI) the period is built from synthetic data
+// (test/support/synth-flow.mjs) and the returns book is one generated SALES RETURN line with no original invoice.
+const [, , base = 'http://127.0.0.1:8765/', wbPath = '/home/claude/costing.xlsm', outDir0 = '', retPath0] = process.argv;
+const legacy = fs.existsSync(wbPath) && !!retPath0;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'svl-e2e-appr-'));
+const outDir = outDir0 || tmp;
+let retPath = retPath0;
+if (!legacy) {
+  // same columns as the sales book; a return has a negative quantity / amount and no original invoice
+  const H = ['Invoice Date', 'Month', 'Customer', 'Product Number', 'Product Name', 'Exchange Rate', 'Quantity', 'Unit Price (USD)', 'Amount (USD)', 'Amount (VND)', 'Remark', 'SI Invoice No.', 'Invoice Line No.', 'Transaction Type', 'Bill Date', 'Original Invoice No.'];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([H, [ser(22), 8, 'Zeta Retail (no sale)', 'SPX-200', 'Synthetic seat B', 26000, -2, 300, -600, -600 * 26000, null, 'CN-2608-1', 1, 'SALES RETURN', null, null]]), 'RETURNS');
+  retPath = path.join(tmp, 'RETURNS_2026-08.xlsx'); fs.writeFileSync(retPath, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+}
+const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? { executablePath: '/opt/pw-browsers/chromium' } : {});
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('ERR_TUNNEL')) errors.push('console: ' + m.text()); });
-page.on('dialog', async (d) => { await d.accept(); });
+page.on('dialog', async (d) => { await d.accept(d.type() === 'prompt' ? (d.message().startsWith('Kỳ mới') ? '2026-08' : 'Kiểm thử e2e duyệt đơn giá') : undefined); });
 await installFakeFirebase(page);
 
 let n = 0, fail = 0;
@@ -31,10 +48,12 @@ const rowText = async (key) => ((await rowFor(key).textContent().catch(() => '')
 
 await page.goto(base + '#settings');
 await page.waitForFunction(() => document.querySelector('#account')?.textContent?.includes('admin.test'), null, { timeout: 30000 });
-await page.waitForSelector('#f-xlsm', { state: 'attached' });
-await page.setInputFiles('#f-xlsm', wbPath);
-await page.waitForSelector('#mig table', { timeout: 240000 });
-await sleep(1500);
+if (legacy) {
+  await page.waitForSelector('#f-xlsm', { state: 'attached' });
+  await page.setInputFiles('#f-xlsm', wbPath);
+  await page.waitForSelector('#mig table', { timeout: 240000 });
+  await sleep(1500);
+} else await prepareClosablePeriod(page, { root: base, dir: tmp, ok: () => {} });
 
 // 0) import and save one sales-return line for 2026-08 (no original invoice → manual unit cost needed)
 await page.goto(base + '#salesreturn'); await sleep(800);
