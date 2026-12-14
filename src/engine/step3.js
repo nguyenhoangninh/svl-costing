@@ -164,9 +164,11 @@ export function openingFromClosing(step3Prev, newPeriod, adj = null) {
     direct.set(key, (direct.get(key) || 0) + num(r.impact));
   }
   // Rework B/F is handled separately. DIRECT_632 is an amount-only journal.
-  const rows = [], bridge = [];
+  const rows = [], bridge = [], stepCodes = new Set();
   for (const [i,m] of step3Prev.rows.entries()) {
     const f = wf.rows[i], key = ttxt(m.code).toUpperCase();
+    if (stepCodes.has(key)) throw new Error('Trùng mã WIP ' + key);
+    stepCodes.add(key);
     const d = direct.get(key) || 0;
     direct.delete(key);
     const qty = f.finalQty, amt = f.finalAmt - d;
@@ -175,9 +177,11 @@ export function openingFromClosing(step3Prev, newPeriod, adj = null) {
     if (qty || amt) rows.push({ code:m.code, name:m.name, unit:m.unit, qty, amt, source:'Closing WIP ' + step3Prev.period, note:'Auto roll-forward', status:'' });
   }
   if (direct.size) throw new Error('DIRECT_632 thiếu mã WIP: ' + [...direct.keys()].join(', '));
+  if (adj?.control?.rows?.some(r => r.gate === 'READY TO POST' && !stepCodes.has(ttxt(r.code).toUpperCase())))
+    throw new Error('Điều chỉnh 3B không có mã vật tư trong WIP');
   const accounting = rows.reduce((a,r) => a+r.amt,0);
   const expected = wf.finalClosing - bridge.reduce((a,r) => a+r.direct632,0);
-  if (!Number.isFinite(accounting) || Math.abs(accounting-expected)>0.01 || wf.bridgeStatus !== 'PASS' || wf.gateW4 !== 'POST LAYER READY')
+  if (!Number.isFinite(accounting) || Math.abs(accounting-expected)>0.01 || Math.abs(wf.bridge)>0.01 || wf.bridgeStatus !== 'PASS' || wf.gateW4 !== 'POST LAYER READY')
     throw new Error('Closing WIP chưa khớp sau điều chỉnh 3B');
   return { period:newPeriod, source:'Closing WIP ' + step3Prev.period, rows, bridge, erpClosing:wf.erpClosing,
     adjustedClosing:wf.finalClosing, accounting, status:'NOT VALIDATED', changedAt:nowISO() };

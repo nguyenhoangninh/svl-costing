@@ -1381,13 +1381,18 @@ function rollFromPrev(prevD, prevP, reason, { wip = true, bf = true, replaceBF =
   return done;
 }
 async function rollWIP() {
-  const prev = prevPeriod(S.period);
-  const prevD = await loadPeriodData(prev);
+  const target = S.period, prev = prevPeriod(target);
+  const rv = await readPeriodVerified(prev, ['step3','wipadj','register','closed','rwArchive']);
+  if (target !== S.period) return;
+  if (!rv.verified && !rv.offline) { toast('Không xác minh được kỳ trước. Chưa chuyển WIP.', 'block'); return; }
+  const prevD = rv.d;
   if (!prevD || !prevD.step3) { toast(`Chưa có Material WIP (STEP 3) của kỳ ${prev}. Hãy import Opening WIP từ file.`, 'block'); return; }
   if (nextPeriod(prevD.step3.period) !== S.period) { toast(`Closing WIP hiện có là kỳ ${prevD.step3.period}, không phải kỳ liền trước.`, 'block'); return; }
   const reason = openRollReason(prevD, prev);
   if (!reason) { toast('Không chuyển số dư.', 'review'); return; }
-  const done = rollFromPrev(prevD, prev, reason, { replaceBF: true });
+  let done;
+  try { done = rollFromPrev(prevD, prev, reason, { replaceBF: true }); }
+  catch (err) { toast(err.message, 'block'); return; }
   S.prevDrift = []; S.prevVerifyErr = '';
   toast(`Đã roll forward từ kỳ ${prev}${reason === 'CLOSED' ? '' : ' (kỳ trước chưa đóng)'}: ${done.includes('opening') ? 'Opening WIP' : ''}${done.includes('register') ? ' + Rework WIP B/F' : ''}.`, reason === 'CLOSED' ? 'pass' : 'review');
   render(); checkPrevDrift();
@@ -1433,7 +1438,10 @@ async function checkPrevDrift() {
     if (rv.verified && !rv.offline) { S.prevVerifiedPeriod = p; S.prevVerifiedRev = rv.rev ?? null; }
     const prevD = rv.d;
     if (prevD) {
-      if (op && wipFp(prevD) !== op.wipFp) out.push(`Closing WIP kỳ ${p} đã thay đổi sau khi chuyển sang Opening WIP kỳ ${S.period} – roll forward lại.`);
+      let currentWip;
+      try { if (op) currentWip = wipFp(prevD); }
+      catch (err) { verifyErr = err.message; }
+      if (op && currentWip !== op.wipFp) out.push(`Closing WIP kỳ ${p} đã thay đổi sau khi chuyển sang Opening WIP kỳ ${S.period} – roll forward lại.`);
       else if (op && !op.closedAt && isClosedIn(prevD, p)) out.push(`Opening WIP được chuyển khi kỳ ${p} chưa đóng; kỳ ${p} nay đã đóng – roll forward lại để dùng số chính thức.`);
       else if (op && op.closedAt && !isClosedIn(prevD, p)) out.push(`Kỳ ${p} đã MỞ LẠI sau khi số dư được chuyển sang kỳ ${S.period} – đóng lại kỳ ${p}, rồi roll forward lại trước khi đóng kỳ này.`);
       if (bs && bfFp(bfRowsOf(prevD, p)) !== bs.bfFp) out.push(`Rework WIP cuối kỳ ${p} khác số đã chuyển sang B/F kỳ ${S.period}${isClosedIn(prevD, p) ? '' : ' (kỳ trước chưa đóng)'}.`);
@@ -1802,7 +1810,9 @@ async function newPeriod() {
   await openPeriod(p);
   if (adjD && (adjD.step3 || adjD.register) && !S.d.opening && !(S.d.register && S.d.register.rows.some((r) => r.active === 'B/F'))) {
     const reason = openRollReason(adjD, adjP);
-    if (reason) rollFromPrev(adjD, adjP, reason);
+    if (reason) {
+      try { rollFromPrev(adjD, adjP, reason); } catch (err) { toast(err.message,'block'); }
+    }
     else toast(`Chưa chuyển Opening WIP / Rework B/F từ kỳ ${adjP} (chưa đóng). Dùng “Roll forward” ở STEP 3 sau khi đóng kỳ ${adjP}.`, 'review');
   }
   if (prevD) {

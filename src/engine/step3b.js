@@ -468,7 +468,7 @@ export function step3BGateReason(control, { forClose = false, reg632 = [] } = {}
     const byCode = new Map(actual.map(r => [k(r.code),r]));
     if (actual.length !== expected.length || expected.some(c => {
       const r = byCode.get(k(c.code));
-      return !r || r.period !== c.period || Math.abs(num(c.basisAmt)-num(r.impact)) > TOL_A;
+      return !r || r.period !== c.period || num(c.basisAmt) !== num(r.impact);
     })) return 'DIRECT_632 không khớp CONTROL. APPLY & SYNC lại.';
     const p632 = actual.filter(r => r.record !== 'RECORDED' || record632(r) !== 'RECORDED').length;
     if (p632) return `STEP 3B còn ${p632} bút toán DIRECT_632 chưa ghi FAST (cột Record phải là RECORDED).`;
@@ -498,7 +498,7 @@ export function build632(control, inputDerived, old632) {
     row.proposal = Math.abs(dest) <= TOL_A ? 'NO AMOUNT - QTY ONLY' : 'READY FOR ACCOUNTING';
     row.record = row.proposal; row.ref = ''; row.postDate = ''; row.postedBy = '';
     const o = old.get(txt(r.period) + '|' + k(r.code));
-    if (o && Math.abs(num(o.qty) - bq) <= TOL_Q && Math.abs(num(o.amt) - ba) <= TOL_A) {
+    if (o && Math.abs(num(o.qty) - bq) <= TOL_Q && num(o.amt) === ba) {
       row.ref = o.ref || ''; row.postDate = o.postDate || ''; row.postedBy = o.postedBy || '';
       row.record = record632(row);
     }

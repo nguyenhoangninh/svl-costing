@@ -149,4 +149,20 @@ let next=F5.openingFromClosing(ret,'2026-09','');F5.validateOpeningFG(next,'2026
 let sold=F5.runFIFO({period:'2026-09',opening:next,caRows:[],salesRows:[{invDate:ser(1)+32,product:'A',qty:1,invNo:'Z',tranType:'NORMAL SALE',amtUSD:100,amtVND:2600000}],pmRows:[],fx:FX,overrides:{},dupDecisions:{},mode:'STRICT_DATE',step4:{current:'CURRENT',overall:'PASS',finalCost:0,qty:0}})
 
 assert.equal(sold.totals.cogsA,100);
+
+// Reapplying must be idempotent. HOLD must take out every posting.
+const replay = structuredClone(b);
+const repost = () => W.openingFromClosing(s3,'2026-09',replay);
+for (let i=0;i<3;i++) {
+  assert.equal(B.applyControl(replay.control,s3,'').mode,'APPLIED');
+  const again = repost(); W.validateOpening(again,{},'2026-09'); assert.deepEqual(again.rows,opening9.rows);
+}
+for(const row of replay.control.rows) B.setDecision(row,'HOLD','Testing rollback');
+assert.equal(B.applyControl(replay.control,s3,'Testing rollback').mode,'NO_ADJ');
+assert.equal(repost().accounting,wf.erpClosing);
+assert.equal(B.postedByLot(B.engineDynamic(replay.engine,inD,replay.control)).size,0);
+assert.throws(()=>W.openingFromClosing({...s3,rows:s3.rows.slice(1).concat(s3.rows[1])},'2026-09',b));
+const parts=F5.productionLayers([{ ...f.rows[0], totalRM:2801000,t622:2000,t627:500 }]);
+assert.deepEqual(parts.map(x=>x.totalCost),[100350,2703150]);
+assert.equal(parts.reduce((sum,p)=>sum+p.totalCost,0),2803500);
 console.log('F06–F16 passed including 400 FIFO and 100 overhead cases');
