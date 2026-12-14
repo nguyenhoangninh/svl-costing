@@ -1,7 +1,8 @@
 // STEP 3A — Opening WIP + Material WIP
 // Port of WIPValidateOpeningCore, WIPEnrichOpeningMaster, WIPDetectOpeningSource, STEP3_Import_Opening_WIP,
 // WIPSaveClosingAsOpening, WIPLoadMovement, WIPPrepareOutput, WIPPCMTieDifference, STEP3_Build_Material_WIP.
-import { txt, ttxt, num, isNumeric, headerCol, headerColAny, lastDataEnd, nextPeriod, nowISO } from './util.js';
+import { wipFinal } from "./step3b.js";
+import { openingNumber, txt, ttxt, num, isNumeric, headerCol, headerColAny, lastDataEnd, nextPeriod, nowISO } from './util.js';
 import { fgMask, soCell, soLineKeys } from './step2.js';
 
 // ---------------- Opening WIP ----------------
@@ -35,6 +36,9 @@ export function validateOpening(opening, datasets, controlPeriod) {
   if (!opening.period) opening.period = controlPeriod;
   const res = { materials: 0, totalQty: 0, totalAmt: 0, errors: 0, warnings: 0, missingName: 0, missingUnit: 0 };
   if (opening.period !== controlPeriod) { opening.status = 'PERIOD MISMATCH'; opening.stats = res; return false; }
+  if (opening.rows?.length === 0 && opening.accounting === 0 && Array.isArray(opening.bridge)) {
+    opening.stats = res; opening.status = 'READY'; opening.validatedAt = nowISO(); return true;
+  }
   if (!opening.rows || !opening.rows.length) { opening.status = 'NO DATA'; opening.stats = res; return false; }
   const mm = masterMaps(datasets || {});
   for (const row of opening.rows) {
@@ -56,8 +60,10 @@ export function validateOpening(opening, datasets, controlPeriod) {
       res.materials++;
       const k = code.toUpperCase();
       if (seen.has(k)) { st = 'ERROR - DUPLICATE'; res.errors++; } else seen.add(k);
-      if (tq && !isNumeric(tq)) { st = 'ERROR - INVALID QTY'; res.errors++; }
-      if (ta && !isNumeric(ta)) { st = 'ERROR - INVALID AMOUNT'; res.errors++; }
+      try { openingNumber(row.qty,'Qty'); openingNumber(row.amt,'Amount'); }
+      catch (error) { st = 'ERROR - ' + error.message; res.errors++; }
+      if (tq && !isNumeric(tq) && !st) { st = 'ERROR - INVALID QTY'; res.errors++; }
+      if (ta && !isNumeric(ta) && !st) { st = 'ERROR - INVALID AMOUNT'; res.errors++; }
       const q = num(row.qty), a = num(row.amt);
       res.totalQty += q; res.totalAmt += a;
       if (!nm) res.missingName++;
@@ -71,6 +77,7 @@ export function validateOpening(opening, datasets, controlPeriod) {
     row.status = st;
   }
   opening.stats = res;
+  if (opening.accounting != null && Math.abs(res.totalAmt - opening.accounting) > 0.01) res.errors++;
   const ok = res.errors === 0 && res.materials > 0;
   opening.status = ok ? (res.warnings > 0 ? 'READY WITH WARNINGS' : 'READY') : 'NOT READY';
   opening.validatedAt = nowISO();
@@ -89,6 +96,12 @@ export function detectOpeningSource(sheets) {
     for (const [k, names] of Object.entries(spec)) cols[k] = headerColAny(h, names);
     return cols.code >= 0 && cols.qty >= 0 && cols.amt >= 0 ? cols : null;
   };
+  const carry = sheets['03_WIP_CARRY'];
+  if (carry) {
+    const cols = tryAt(carry, 3, {code:['Item Code'], name:['Item Name'], unit:['Unit'], qty:['Closing Qty'], amt:['Closing Amount']});
+    if (!cols) throw new Error('03_WIP_CARRY thiếu cột');
+    return {sheet:'03_WIP_CARRY', hdrRow:3, cols, sourceType:'STEP 3 Closing WIP', sourcePeriod:ttxt(cell(carry,2,2))};
+  }
   let g = sheets['03_WIP_ALLOCATION'];
   if (g) {
     const c = tryAt(g, 11, { code: ['Item Code'], name: ['Item Name'], unit: ['Unit'], qty: ['Closing Qty'], amt: ['Closing Amount'] });
@@ -116,29 +129,58 @@ export function detectOpeningSource(sheets) {
 /** STEP3_Import_Opening_WIP body: build opening rows from a detected source table. */
 export function openingFromSource(sheets, det, fileName, targetPeriod) {
   const g = sheets[det.sheet]; const body = g.slice(det.hdrRow);
-  const end = lastDataEnd(body, det.cols.code);
+  const end = body.length;
   const rows = [];
   for (let i = 0; i < end; i++) {
-    const r = body[i] || []; const code = ttxt(r[det.cols.code]); if (!code) continue;
-    const q = num(r[det.cols.qty]), a = num(r[det.cols.amt]);
-    if (Math.abs(q) > 0.0000001 || Math.abs(a) > 0.01) {
+    const r = body[i] || []; const code = ttxt(r[det.cols.code]);
+    const where = det.sheet + ' · dòng ' + (det.hdrRow + i + 1);
+    const q = openingNumber(r[det.cols.qty], where + ' · Qty');
+    const a = openingNumber(r[det.cols.amt], where + ' · Amount');
+    if (!code && (ttxt(r[det.cols.qty]) || ttxt(r[det.cols.amt]))) throw new Error(where + ' · thiếu Material Code');
+    if (q !== 0 || a !== 0) {
       rows.push({ code, name: det.cols.name >= 0 ? txt(r[det.cols.name]) : '', unit: det.cols.unit >= 0 ? txt(r[det.cols.unit]) : '', qty: q, amt: a, source: fileName, note: det.sourceType, status: '' });
     }
+  }
+  if (det.sheet === '03_WIP_CARRY') {
+    const expected = g[1]?.[3];
+    if (!det.sourcePeriod || nextPeriod(det.sourcePeriod) !== targetPeriod || !Number.isFinite(expected)
+        || Math.abs(expected-rows.reduce((a,r)=>a+r.amt,0)) > 0.01 || g[1][5] !== rows.length)
+      throw new Error('03_WIP_CARRY sai kỳ, số dòng hoặc giá trị chuyển kỳ');
   }
   let warn = '';
   if (det.sourceType === 'STEP 3 Closing WIP' && det.sourcePeriod && nextPeriod(det.sourcePeriod) !== targetPeriod) warn = `Closing WIP được chọn là kỳ ${det.sourcePeriod}, trong khi kỳ mở là ${targetPeriod}.`;
   if (det.sourceType === 'WIP Opening' && det.sourcePeriod && det.sourcePeriod !== targetPeriod) warn = `Opening WIP được chọn là kỳ ${det.sourcePeriod}, trong khi kỳ báo cáo là ${targetPeriod}.`;
-  return { opening: { period: targetPeriod, source: `${fileName} / ${det.sheet}`, rows, status: 'NOT VALIDATED', changedAt: nowISO() }, warn };
+  return { opening: { period: targetPeriod, source: fileName + ' / ' + det.sheet, rows, ...(det.sheet === '03_WIP_CARRY' ? {accounting:g[1][3],bridge:[]} : {}), status: 'NOT VALIDATED', changedAt: nowISO() }, warn };
 }
 
 /** WIPSaveClosingAsOpening: closing of the prior period's STEP 3 → opening of the next. */
-export function openingFromClosing(step3Prev, newPeriod) {
-  const rows = [];
-  for (const m of step3Prev.rows) {
-    const q = m.closingQty, a = m.closingAmt;
-    if (Math.abs(q) > 0.0000001 || Math.abs(a) > 0.01) rows.push({ code: m.code, name: m.name, unit: m.unit, qty: q, amt: a, source: `Closing WIP ${step3Prev.period}`, note: 'Auto roll-forward', status: '' });
+export function openingFromClosing(step3Prev, newPeriod, adj = null) {
+  const wf = wipFinal(step3Prev, adj?.control, null);
+  if (newPeriod && nextPeriod(step3Prev.period) !== newPeriod) throw new Error('WIP phải chuyển từ kỳ liền trước');
+  const direct = new Map();
+  for (const r of adj?.reg632 || []) {
+    if (r.record !== 'RECORDED') continue;
+    const key = ttxt(r.code).toUpperCase();
+    direct.set(key, (direct.get(key) || 0) + num(r.impact));
   }
-  return { period: newPeriod, source: `Closing WIP ${step3Prev.period}`, rows, status: 'NOT VALIDATED', changedAt: nowISO() };
+  // Rework B/F is handled separately. DIRECT_632 is an amount-only journal.
+  const rows = [], bridge = [];
+  for (const [i,m] of step3Prev.rows.entries()) {
+    const f = wf.rows[i], key = ttxt(m.code).toUpperCase();
+    const d = direct.get(key) || 0;
+    direct.delete(key);
+    const qty = f.finalQty, amt = f.finalAmt - d;
+    if (f.adjQty || f.adjAmt || d) bridge.push({ code:m.code, erpQty:m.closingQty, erpAmt:m.closingAmt,
+      adjQty:f.adjQty, adjAmt:f.adjAmt, direct632:d, qty, amt });
+    if (qty || amt) rows.push({ code:m.code, name:m.name, unit:m.unit, qty, amt, source:'Closing WIP ' + step3Prev.period, note:'Auto roll-forward', status:'' });
+  }
+  if (direct.size) throw new Error('DIRECT_632 thiếu mã WIP: ' + [...direct.keys()].join(', '));
+  const accounting = rows.reduce((a,r) => a+r.amt,0);
+  const expected = wf.finalClosing - bridge.reduce((a,r) => a+r.direct632,0);
+  if (!Number.isFinite(accounting) || Math.abs(accounting-expected)>0.01 || wf.bridgeStatus !== 'PASS' || wf.gateW4 !== 'POST LAYER READY')
+    throw new Error('Closing WIP chưa khớp sau điều chỉnh 3B');
+  return { period:newPeriod, source:'Closing WIP ' + step3Prev.period, rows, bridge, erpClosing:wf.erpClosing,
+    adjustedClosing:wf.finalClosing, accounting, status:'NOT VALIDATED', changedAt:nowISO() };
 }
 
 // ---------------- Material WIP ----------------

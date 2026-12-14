@@ -1308,9 +1308,9 @@ VIEWS.opening = (el) => {
       <span class="spacer"></span>
       <button class="btn danger ghost" data-act="reset-wip" type="button" ${op ? '' : 'disabled'}>Xoá Opening WIP</button>
     </div>
-    <p class="muted">Import nhận file Costing Master tháng trước (sheet 03_WIP_ALLOCATION hoặc WIP_OPENING), file WIP cũ (sheet "WIP- ONLY RM") hoặc bất kỳ bảng nào có cột Item/Material Code, Closing/Opening Qty và Amount.</p>
+    <p class="muted">Import nhận file Costing Master tháng trước (ưu tiên 03_WIP_CARRY, sau đó 03_WIP_ALLOCATION hoặc WIP_OPENING), file WIP cũ (sheet "WIP- ONLY RM") hoặc bất kỳ bảng nào có cột Item/Material Code, Closing/Opening Qty và Amount.</p>
     ${op ? `<div class="kpis">${kpi('Opening Amount', op.stats ? op.stats.totalAmt : null, true)}${kpiN('Vật tư', op.stats && op.stats.materials)}${kpiN('Lỗi chặn', op.stats && op.stats.errors)}${kpiN('Thiếu tên', op.stats && op.stats.missingName)}${kpiN('Thiếu ĐVT', op.stats && op.stats.missingUnit)}</div>
-      <p class="muted">Nguồn: ${esc(op.source || '')} · Kỳ: ${esc(op.period)} · Thay đổi lúc ${fmtTs(op.changedAt)}</p><div id="t-op"></div>` : emptyNote('Chưa có Opening WIP cho kỳ này.')}
+      <p class="muted">${op.erpClosing != null ? 'ERP ' + fmtNum(op.erpClosing) + ' → 3B ' + fmtNum(op.adjustedClosing) + ' → TK 154 (NVL) ' + fmtNum(op.accounting) + ' · ' : ''}Nguồn: ${esc(op.source || '')} · Kỳ: ${esc(op.period)} · Thay đổi lúc ${fmtTs(op.changedAt)}</p><div id="t-op"></div>` : emptyNote('Chưa có Opening WIP cho kỳ này.')}
   </section>`;
   $('#f-open').addEventListener('change', (e) => importOpening(e.target.files[0]));
   if (op) {
@@ -1326,7 +1326,7 @@ async function importOpening(file) {
   await busy(`Đang đọc ${file.name}…`, async () => {
     try {
       const buf = await file.arrayBuffer();
-      let res = await parseFile(buf.slice(0), 'all', ['03_WIP_ALLOCATION', 'WIP_OPENING', 'WIP- ONLY RM']);
+      let res = await parseFile(buf.slice(0), 'all', ['03_WIP_CARRY', '03_WIP_ALLOCATION', 'WIP_OPENING', 'WIP- ONLY RM']);
       let det = detectOpeningSource(res.grids);
       if (!det) { res = await parseFile(buf, 'all'); det = detectOpeningSource(res.grids); }
       if (!det) throw new Error('Không tìm thấy bảng WIP closing/opening trong file.');
@@ -1349,9 +1349,9 @@ function bfRowsOf(prevD, prevP) {
   return ((prevD && prevD.register && prevD.register.rows) || []).filter((r) => (r.active === 'Y' || r.active === 'B/F') && num(r.closingWIP) > 1)
     .map((r) => ({ ...bfFromRow(r), bfQty: r.active === 'B/F' ? r.bfQty : r.fifoQty, carryCost: num(r.closingWIP), originPeriod: r.active === 'B/F' ? r.originPeriod : r.period || prevP }));
 }
-const wipFp = (s3) => (s3 ? fpRows(openingFromClosing(s3, '').rows, (r) => `${ttxt(r.code).toUpperCase()}|${num(r.qty).toFixed(4)}|${num(r.amt).toFixed(0)}`) : '');
+const wipFp = (d) => (d?.step3 ? fpRows(openingFromClosing(d.step3, '', d.wipadj).rows, (r) => `${ttxt(r.code).toUpperCase()}|${num(r.qty).toFixed(6)}|${num(r.amt).toFixed(2)}`) : '');
 const bfFp = (rows) => fpRows(rows, (r) => `${r.rid}|${num(r.bfQty).toFixed(4)}|${num(r.carryCost).toFixed(0)}`);
-const srcStamp = (prevD, prevP, reason) => ({ period: prevP, closedAt: isClosedIn(prevD, prevP) ? prevD.closed.closedAt : '', step3RunAt: prevD && prevD.step3 ? prevD.step3.runAt : '', wipFp: wipFp(prevD && prevD.step3), bfFp: bfFp(bfRowsOf(prevD, prevP)), reason: reason || '', at: nowISO() });
+const srcStamp = (prevD, prevP, reason) => ({ period: prevP, closedAt: isClosedIn(prevD, prevP) ? prevD.closed.closedAt : '', step3RunAt: prevD && prevD.step3 ? prevD.step3.runAt : '', wipFp: wipFp(prevD), bfFp: bfFp(bfRowsOf(prevD, prevP)), reason: reason || '', at: nowISO() });
 /** Ask for a reason when the previous period is still open; '' = do not roll. */
 function openRollReason(prevD, prevP) {
   if (isClosedIn(prevD, prevP)) return 'CLOSED';
@@ -1362,7 +1362,8 @@ function rollFromPrev(prevD, prevP, reason, { wip = true, bf = true, replaceBF =
   const stamp = srcStamp(prevD, prevP, reason === 'CLOSED' ? '' : reason);
   const done = [];
   if (wip && prevD.step3) {
-    const op = openingFromClosing(prevD.step3, S.period); op.src = stamp;
+    const op = openingFromClosing(prevD.step3, S.period, prevD.wipadj); op.src = stamp;
+    audit('WIP BRIDGE', 'ERP ' + op.erpClosing + ' → 3B ' + op.adjustedClosing + ' → TK 154 (NVL) ' + op.accounting);
     validateOpening(op, S.d.datasets, S.period); S.d.opening = op; done.push('opening');
     audit('OPENING WIP ROLL FORWARD', `Closing WIP ${prevP}${stamp.closedAt ? ' (CLOSED)' : ' (CHƯA ĐÓNG – lý do: ' + stamp.reason + ')'} → Opening ${S.period} · ${fmtNum(op.rows.reduce((a, r) => a + num(r.amt), 0))} VND`);
   }
@@ -1427,12 +1428,12 @@ async function checkPrevDrift() {
   S.prevVerifiedPeriod = ''; S.prevVerifiedRev = null;
   if (p) {
     // v1.14.86 (AUD-02): read the previous period as the cloud holds it now; never fall back silently to a stale copy
-    const rv = await readPeriodVerified(p, ['step3', 'register', 'closed', 'step5', 'nrvDecision']).catch((e) => ({ verified: false, error: (e && e.message) || String(e) }));
+    const rv = await readPeriodVerified(p, ['step3', 'wipadj', 'register', 'rwArchive', 'closed', 'step5', 'nrvDecision']).catch((e) => ({ verified: false, error: (e && e.message) || String(e) }));
     if (!rv.verified && !rv.offline) verifyErr = `Không xác minh được kỳ ${p} trên cloud (${rv.error || 'không đọc được'}). Số dư đầu kỳ ${S.period} chưa được đối chiếu với số mới nhất của kỳ ${p}; kiểm tra kết nối rồi mở lại màn hình trước khi CLOSE.`;
     if (rv.verified && !rv.offline) { S.prevVerifiedPeriod = p; S.prevVerifiedRev = rv.rev ?? null; }
     const prevD = rv.d;
     if (prevD) {
-      if (op && wipFp(prevD.step3) !== op.wipFp) out.push(`Closing WIP kỳ ${p} đã thay đổi sau khi chuyển sang Opening WIP kỳ ${S.period} – roll forward lại.`);
+      if (op && wipFp(prevD) !== op.wipFp) out.push(`Closing WIP kỳ ${p} đã thay đổi sau khi chuyển sang Opening WIP kỳ ${S.period} – roll forward lại.`);
       else if (op && !op.closedAt && isClosedIn(prevD, p)) out.push(`Opening WIP được chuyển khi kỳ ${p} chưa đóng; kỳ ${p} nay đã đóng – roll forward lại để dùng số chính thức.`);
       else if (op && op.closedAt && !isClosedIn(prevD, p)) out.push(`Kỳ ${p} đã MỞ LẠI sau khi số dư được chuyển sang kỳ ${S.period} – đóng lại kỳ ${p}, rồi roll forward lại trước khi đóng kỳ này.`);
       if (bs && bfFp(bfRowsOf(prevD, p)) !== bs.bfFp) out.push(`Rework WIP cuối kỳ ${p} khác số đã chuyển sang B/F kỳ ${S.period}${isClosedIn(prevD, p) ? '' : ' (kỳ trước chưa đóng)'}.`);
@@ -1722,6 +1723,12 @@ async function exportAll() {
   if (op) sheets.push({ name: 'WIP_OPENING', aoa: [['WIP OPENING BALANCE CONTROL'], ['Opening Period', op.period, '', 'Status', op.status, '', 'Source', op.source], [], [], ['Material Code', 'Material Name', 'Unit', 'Opening Qty', 'Opening Amount', 'Source', 'Note', 'Status'], ...op.rows.map((r) => [r.code, r.name, r.unit, r.qty, r.amt, r.source, r.note, r.status])] });
   if (s3) {
     const keys = ['code', 'name', 'unit', 'opQty', 'opAmt', 'miQty', 'miAmt', 'soQty', 'soAmt', 'inQty', 'inAmt', 'pcQty', 'pcAmt', 'mrQty', 'mrAmt', 'soOutQty', 'soOutAmt', 'outQty', 'outAmt', 'closingQty', 'closingAmt', 'status'];
+    const carry = openingFromClosing(s3, '', S.d.wipadj);
+    sheets.push({ name:'03_WIP_CARRY', aoa:[
+      ['Opening WIP kỳ tiếp theo (không gồm Rework B/F)'],
+      ['Period', S.period, 'Accounting', carry.accounting, 'Rows', carry.rows.length, 'ERP', carry.erpClosing, 'After 3B', carry.adjustedClosing],
+      ['Item Code','Item Name','Unit','Closing Qty','Closing Amount'],
+      ...carry.rows.map(r => [r.code,r.name,r.unit,r.qty,r.amt])] });
     const pad = Array(10).fill([]);
     sheets.push({ name: '03_WIP_ALLOCATION', aoa: [['STEP 3 - MATERIAL WIP'], ['Reporting Period', S.period, '', 'Run Time', s3.runAt, '', 'Opening Source', s3.openingSource], ...pad.slice(0, 8), WIP_HEADERS, ...s3.rows.map((r) => keys.map((k) => r[k]))] });
   }

@@ -26,7 +26,7 @@ export function derive(S) {
     let engPosted = 0; for (const v of posted.values()) engPosted += v.amt;
     const balancePass = w.control ? B.balancePassCount(w.control, d.step3) : 0;
     const step4Posted = d.step4 && d.step4.snap ? d.step4.snap.posted3B : null;
-    const buildStale = !!(w.control && w.control.fp && w.control.fp !== B.buildFingerprint(w.input, d.erpMap, d.step2, d.step3, B.basisOf(w), B.effectiveFoc(d.erpMap, w.focQty)));
+    const buildStale = d.closed?.period !== period && !!(w.control && w.control.fp && w.control.fp !== B.buildFingerprint(w.input, d.erpMap, d.step2, d.step3, B.basisOf(w), B.effectiveFoc(d.erpMap, w.focQty)));
     const negHold = B.negHoldRows(d.step3, w.control, d.erpMap, d.negHold, period, w.negNotes);
     const controls = step3bControls({ erpMap: d.erpMap, period, input: w.input, inputD, engine: w.engine, engDyn, detail: w.detail, control: w.control, reg632: w.reg632, wf, balancePass, step3: d.step3, step4Posted, buildStale, negHold, negHoldFrom: d.negHold ? d.negHold.fromPeriod : '' });
     out.d3b = { inputD, engDyn, wf, posted, engPosted, balancePass, controls, buildStale, negHold };
@@ -232,15 +232,15 @@ export function view3b(el) {
     const cols = [['code', 'Material Code', 120], ['erp', 'ERP', 50], ['method', 'Method', 120], ['pc', 'PC No.', 120], ['prod', 'Product Code', 150], ['pname', 'Product Name', 240], ['qLot', 'Actual Consumption', 120, 'qty'], ['qTot', 'Total Consumption', 120, 'qty'], ['bLot', 'PC Amount Basis', 140, 'num'], ['share', 'Share', 100, 'pct'], ['allocQty', 'Alloc Qty', 110, 'qty'], ['allocAmt', 'Alloc Amount', 130, 'num'], ['dirAmt', '632 Amount', 110, 'num'], ['status', 'Detail Status', 160, 'status'], ['note', 'Source / Note', 220]].map(([key, label, width, type]) => ({ key, label, width, type }));
     A.mountTable(box, { columns: cols, rows: w.detail || [], filterKey: 'status', height: 520, totals: ['allocAmt', 'dirAmt'], onExport: A.exportTable('03_WIP_DIRECT_ADJ_DETAIL', cols) });
   } else if (tab === '632') {
-    box.innerHTML = '<p class="muted">DIRECT_632 chỉ là đề xuất hạch toán – không vào PC-P hay WIP Allocation. Điền tham chiếu kế toán, ngày ghi sổ, người ghi sau khi đã hạch toán trên FAST.</p><div id="l632"></div>';
+    box.innerHTML = '<p class="muted">DIRECT_632 chỉ là đề xuất hạch toán – không vào PC-P hay WIP Allocation. Điền tham chiếu kế toán, ngày ghi sổ trong kỳ, người ghi sau khi đã hạch toán trên FAST.</p><div id="l632"></div>';
     const cols = [{ key: 'code', label: 'Vật tư', ro: true }, { key: 'erp', label: 'ERP', ro: true }, { key: 'amt', label: 'Số tiền điều chỉnh', num: true, ro: true }, { key: 'impact', label: 'Tác động TK 632', num: true, ro: true }, { key: 'dr', label: 'Nợ', ro: true }, { key: 'cr', label: 'Có', ro: true }, { key: 'qtyHandling', label: 'Xử lý SL', ro: true }, { key: 'ref', label: 'Tham chiếu kế toán' }, { key: 'postDate', label: 'Ngày ghi sổ', date: true }, { key: 'postedBy', label: 'Người ghi sổ' }, { key: 'record', label: 'Trạng thái ghi sổ', ro: true, status: true }];
     editList(box.querySelector('#l632'), { columns: cols, rows: w.reg632 || (w.reg632 = []), readOnly: !edit, newRow: () => ({}), addLabel: '', onChange: (rows, r) => {
-      if (r) r.record = ttxt(r.ref) && ttxt(r.postedBy) ? 'RECORDED' : ttxt(r.ref) ? 'PENDING RECORD INFO' : r.proposal;
+      if (r) r.record = B.record632(r);
       A.markDirty('wipadj'); } });
     box.querySelectorAll('[data-add],[data-del]').forEach((b) => b.remove());
   } else if (tab === 'wip') {
     const rows = D.wf.rows.map((r, i) => ({ ...r, name: d.step3.rows[i].name, closingQty: d.step3.rows[i].closingQty, closingAmt: d.step3.rows[i].closingAmt }));
-    const cols = [['code', 'Item Code', 120], ['name', 'Item Name', 260], ['erp', 'ERP', 50], ['erpSource', 'ERP Source', 120], ['rule', 'Adj Rule', 110], ['closingQty', 'ERP Closing Qty', 120, 'qty'], ['closingAmt', 'ERP Closing Amount', 140, 'num'], ['adjQty', 'Direct Adj Qty', 110, 'qty'], ['adjAmt', 'Direct Adj Amount', 130, 'num'], ['finalQty', 'Final Closing Qty', 120, 'qty'], ['finalAmt', 'Final Closing Amount', 140, 'num'], ['postedPC', 'Posted to PC', 120, 'num'], ['method', 'Method', 110], ['status', 'Status', 150, 'status']].map(([key, label, width, type]) => ({ key, label, width, type }));
+    const cols = [['code', 'Item Code', 120], ['name', 'Item Name', 260], ['erp', 'ERP', 50], ['erpSource', 'ERP Source', 120], ['rule', 'Adj Rule', 110], ['issue', 'WIP Check', 210], ['closingQty', 'ERP Closing Qty', 120, 'qty'], ['closingAmt', 'ERP Closing Amount', 140, 'num'], ['adjQty', 'Direct Adj Qty', 110, 'qty'], ['adjAmt', 'Direct Adj Amount', 130, 'num'], ['finalQty', 'Final Closing Qty', 120, 'qty'], ['finalAmt', 'Final Closing Amount', 140, 'num'], ['postedPC', 'Posted to PC', 120, 'num'], ['method', 'Method', 110], ['status', 'Status', 150, 'status']].map(([key, label, width, type]) => ({ key, label, width, type }));
     A.mountTable(box, { columns: cols, rows, filterKey: 'status', height: 520, totals: ['closingAmt', 'adjAmt', 'finalAmt', 'postedPC'], onExport: A.exportTable('03_WIP_FINAL', cols) });
   } else if (tab === 'neg') {
     const rows = (D.negHold || []).map((r) => ({ ...r, note: r.note || '' }));

@@ -1,11 +1,11 @@
 // STEP 3B — Direct WIP Adjustment (negative / residual WIP clean-up)
 // Port of modSTEP3B: ERP ownership map, auto INPUT, ENGINE rebuild, DETAIL, CONTROL, BUILD / APPLY / no-adjustment close,
 // DIRECT_632 register, WIP final layer (03_WIP_ALLOCATION Z:AF), PC-P / 04_PC_SOURCE direct-adjustment columns.
-import { txt, ttxt, utxt, num, isNumeric, headerCol, nowISO } from './util.js';
+import { cellDateSerial, serialToISO, txt, ttxt, utxt, num, isNumeric, headerCol, nowISO } from './util.js';
 
 export const TOL_Q = 0.000001; // SVL_WIPADJ_TOL_QTY
 export const TOL_A = 1;        // SVL_WIPADJ_TOL_AMT
-const k = (v) => ttxt(v);      // material key (text, as Q = B & "")
+const k = utxt;
 const ukey = (v) => ttxt(v).toUpperCase();
 
 // ======================= ERP ownership map =======================
@@ -22,7 +22,7 @@ function evidence(datasets) {
     const sh = `${s}-${e}`;
     for (const r of ds.rows) {
       const code = ttxt(r[c]); if (!code) continue;
-      const key = code + '|' + e;
+      const key = k(code) + '|' + e;
       ev.set(key, (ev.get(key) || 0) + 1);
       const cur = evS.get(key) || '';
       if (!('; ' + cur + ';').includes('; ' + sh + ';')) evS.set(key, cur ? cur + '; ' + sh : sh);
@@ -33,7 +33,7 @@ function evidence(datasets) {
 function classify(code, ev, evS) {
   let erp = '', sheets = '', rowsN = 0, best = 0, nErp = 0;
   for (const e of ['T', 'S', 'O']) {
-    const key = code + '|' + e;
+    const key = k(code) + '|' + e;
     if (ev.has(key)) {
       const cnt = ev.get(key); nErp++; rowsN += cnt;
       sheets = sheets ? sheets + '; ' + evS.get(key) : evS.get(key);
@@ -80,7 +80,7 @@ export function refreshErpMap(map, step3, datasets, period) {
 export function effectiveFoc(map, focQty = null) {
   const out = {};
   for (const r of (map && map.rows) || []) if (utxt(r.foc) === 'Y' && k(r.code)) out[k(r.code)] = { by: r.focBy || '', at: r.focAt || '', note: r.focNote || '', desc: r.name || '', source: 'MAP' };
-  for (const [key, v] of Object.entries(focQty || {})) if (!out[key]) out[key] = { ...v, source: 'PERIOD' };
+  for (const [key, v] of Object.entries(focQty || {})) if (!out[k(key)]) out[k(key)] = { ...v, source: 'PERIOD' };
   return out;
 }
 function mapIndex(map) {
@@ -149,7 +149,7 @@ export function deriveInput(input, map, step3, period) {
     else check = 'PASS';
     seen.add(key);
     return {
-      ...r, key, period, erp: erp.toUpperCase() === erp ? erp : erp,
+      ...r, key, period, erp: utxt(erp),
       erpQty: w ? w.closingQty : '', erpAmt: w ? w.closingAmt : '', check,
       erpSource: mr ? (ttxt(mr.override) ? 'USER OVERRIDE' : txt(mr.src)) : '', rule: mr ? txt(mr.rule) : '',
     };
@@ -170,7 +170,7 @@ export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AM
   const inpErp = new Map(), inpDesc = new Map(), inpAmt = new Map(), order = [];
   const absAmt = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.abs(v) : isNumeric(v) && ttxt(v) !== '' ? Math.abs(num(v)) : 0);
   for (const r of inputDerived) {
-    const key = r.key || k(r.code);
+    const key = k(r.key || r.code);
     if (key && !inpErp.has(key)) { inpErp.set(key, utxt(r.erp)); inpDesc.set(key, txt(r.desc)); inpAmt.set(key, Math.max(absAmt(r.basisAmt), absAmt(r.erpAmt))); order.push(key); }
   }
   if (!order.length) throw new Error('03_WIP_DIRECT_ADJ_INPUT chưa có vật tư nào.');
@@ -178,7 +178,7 @@ export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AM
   const pcp = { T: [], O: [] }, pcpTot = { T: 0, O: 0 }, pcSet = new Set();
   for (const e of ['T', 'O']) {
     for (const p of step2.pc.filter((x) => x.erp === e).sort((a, b) => a.rowIdx - b.rowIdx)) {
-      const pc = ttxt(p.pcNo);
+      const pc = k(p.pcNo);
       if (pc.slice(0, 3).toUpperCase() !== 'PC-') continue;
       pcp[e].push([pc, ttxt(p.prod), txt(p.name), p.rmIncl]);
       pcpTot[e] += p.rmIncl; pcSet.add(e + '|' + pc);
@@ -193,12 +193,12 @@ export function rebuildEngine(inputDerived, step2, datasets, period, basis = 'AM
     const cAmt = ds.header.findIndex((h) => ttxt(h).toUpperCase() === 'TOTAL COST');
     if (basis === 'AMOUNT' && cAmt < 0) throw new Error(`Column 'Total Cost' not found in PC-M-${e} (cần cho phân bổ theo giá trị).`);
     for (const r of ds.rows) {
-      const pc = ttxt(r[cPC]);
+      const pc = k(r[cPC]);
       if (!pcSet.has(e + '|' + pc)) continue;
-      const mat = ttxt(r[cMat]);
+      const mat = k(r[cMat]);
       if (!inpErp.has(mat) || inpErp.get(mat) !== e) continue;
       if (!useD.has(mat)) useD.set(mat, new Map());
-      const d = useD.get(mat); const pk = pc + '|' + ttxt(r[cProd]);
+      const d = useD.get(mat); const pk = pc + '|' + k(r[cProd]);
       const q = isNumeric(r[cQty]) ? num(r[cQty]) : 0;
       const a = cAmt >= 0 && isNumeric(r[cAmt]) ? num(r[cAmt]) : 0;
       if (d.has(pk)) { d.get(pk)[3] += q; d.get(pk)[4] += a; } else d.set(pk, [pc, ttxt(r[cProd]), txt(r[cName]), q, a]);
@@ -279,7 +279,7 @@ export function engineDynamic(engine, inputDerived, control) {
     // the entire CONTROL solely because one of many PCs has no cost contribution.
     // Preserve BLOCK for negative/missing/inconsistent share or nonzero cost without a share.
     const zeroCostPC = e.type === 'USAGE' && e.share === 0 && e.bLot === 0 && e.bTot > 0;
-    const V = active !== 'Y' ? '' : e.type === 'METHOD' ? (H === 'METHOD REQUIRED' ? 'METHOD REQUIRED' : 'READY TO REVIEW') : e.type === 'ERP' ? (e.bTot > 0 ? 'READY TO REVIEW' : 'BLOCK - ZERO ERP AMOUNT') : (e.share > 0 || zeroCostPC ? 'READY TO REVIEW' : 'BLOCK - ZERO SHARE');
+    const V = active !== 'Y' ? '' : (!Number.isFinite(e.share) || e.share < 0 || e.share > 1) ? 'BLOCK - INVALID SHARE' : e.type === 'METHOD' ? (H === 'METHOD REQUIRED' ? 'METHOD REQUIRED' : 'READY TO REVIEW') : e.type === 'ERP' ? (e.bTot > 0 ? 'READY TO REVIEW' : 'BLOCK - ZERO ERP AMOUNT') : (e.share > 0 || zeroCostPC ? 'READY TO REVIEW' : 'BLOCK - ZERO SHARE');
     const note = zeroCostPC ? [e.note, 'PC-M Total Cost = 0; AMOUNT share = 0%; allocated adjustment = 0 (not a material-level QTY fallback)'].filter(Boolean).join(' · ') : e.note;
     const c = ctl.get(e.key); const X = c ? c.gate : '';
     const Y = active === 'Y' && X === 'READY TO POST' && (H === 'ACTUAL_USAGE' || H === 'ERP_AMOUNT') ? 'Y' : 'N';
@@ -330,7 +330,7 @@ export function buildControl(detail, inputDerived, oldControl) {
     const key = k(d.code); if (!key) continue;
     const v = ag.get(key) || { n: 0, share: 0, qpc: 0, apc: 0, qdir: 0, adir: 0, blocks: 0, method: '' };
     v.n++; v.share += num(d.share); v.qpc += num(d.allocQty); v.apc += num(d.allocAmt); v.qdir += num(d.dirQty); v.adir += num(d.dirAmt);
-    if (utxt(d.status).slice(0, 5) === 'BLOCK') v.blocks++;
+    if (utxt(d.status).slice(0, 5) === 'BLOCK' || !(d.share >= 0 && d.share <= 1)) v.blocks++;
     if (utxt(d.method) === 'ACTUAL_USAGE') v.method = 'ACTUAL_USAGE'; else if (!v.method) v.method = utxt(d.method);
     ag.set(key, v);
     if (!fpm.has(key)) fpm.set(key, []);
@@ -463,13 +463,30 @@ export function step3BGateReason(control, { forClose = false, reg632 = [] } = {}
   if (changed) return `STEP 3B: ${changed} dòng đổi quyết định sau lần APPLY – bấm 2 - APPLY & SYNC lại.`;
   if (control.noAdj && ttxt(control.noAdj.reason).length < 5) return 'STEP 3B đóng không điều chỉnh: lý do quá ngắn (tối thiểu 5 ký tự).';
   if (forClose) {
-    const p632 = (reg632 || []).filter((r) => r.record === 'READY FOR ACCOUNTING' || r.record === 'PENDING RECORD INFO').length;
+    const expected = rows.filter(r => utxt(r.method) === 'DIRECT_632' && r.gate === 'READY TO POST' && Math.abs(num(r.basisAmt)) > TOL_A);
+    const actual = (reg632 || []).filter(r => r.record !== 'NO AMOUNT - QTY ONLY' || Math.abs(num(r.amt)) > TOL_A);
+    const byCode = new Map(actual.map(r => [k(r.code),r]));
+    if (actual.length !== expected.length || expected.some(c => {
+      const r = byCode.get(k(c.code));
+      return !r || r.period !== c.period || Math.abs(num(c.basisAmt)-num(r.impact)) > TOL_A;
+    })) return 'DIRECT_632 không khớp CONTROL. APPLY & SYNC lại.';
+    const p632 = actual.filter(r => r.record !== 'RECORDED' || record632(r) !== 'RECORDED').length;
     if (p632) return `STEP 3B còn ${p632} bút toán DIRECT_632 chưa ghi FAST (cột Record phải là RECORDED).`;
   }
   return '';
 }
 
 /** B2_Build632 — DIRECT_632 accounting register (record fields kept when the source is unchanged). */
+export function record632(r) {
+  if (Math.abs(num(r.amt)) <= TOL_A) return 'NO AMOUNT - QTY ONLY';
+  if (!ttxt(r.ref)) return 'READY FOR ACCOUNTING';
+  const date = serialToISO(cellDateSerial(r.postDate));
+  const valid = date && date.slice(0,7) === r.period && ttxt(r.postedBy)
+    && r.dr === (r.amt > 0 ? '632' : '154') && r.cr === (r.amt > 0 ? '154' : '632')
+    && Number.isFinite(r.impact) && r.impact === r.amt && r.postAmt === Math.abs(r.amt);
+  return valid ? 'RECORDED' : 'PENDING RECORD INFO';
+}
+
 export function build632(control, inputDerived, old632) {
   const old = new Map(); (old632 || []).forEach((r) => old.set(txt(r.period) + '|' + k(r.code), r));
   const src = new Map(); inputDerived.forEach((r) => { if (r.key) src.set(r.key, r); });
@@ -483,8 +500,7 @@ export function build632(control, inputDerived, old632) {
     const o = old.get(txt(r.period) + '|' + k(r.code));
     if (o && Math.abs(num(o.qty) - bq) <= TOL_Q && Math.abs(num(o.amt) - ba) <= TOL_A) {
       row.ref = o.ref || ''; row.postDate = o.postDate || ''; row.postedBy = o.postedBy || '';
-      if (ttxt(row.ref) && ttxt(row.postedBy)) row.record = 'RECORDED';
-      else if (ttxt(row.ref)) row.record = 'PENDING RECORD INFO';
+      row.record = record632(row);
     }
     row.bridge = Math.abs(-ba + dest) <= TOL_A ? 'PASS' : 'CHECK';
     out.push(row);
@@ -509,8 +525,9 @@ export function wipFinal(step3, control, map) {
     const AB = m.closingQty + Z, AC = m.closingAmt + AA;
     sumAA += AA; sumAC += AC; sumAD += AD;
     if (AF === 'POST CHECK') postCheck++;
-    if (AB < -0.000001) negFinal++;
-    return { code: m.code, erp: mr ? (ttxt(mr.override) || mr.erp) : '', erpSource: mr ? (ttxt(mr.override) ? 'USER OVERRIDE' : mr.src) : '', rule: mr ? mr.rule : '', adjQty: Z, adjAmt: AA, finalQty: AB, finalAmt: AC, postedPC: AD, method: AE, status: AF };
+    if (AB < -TOL_Q || AC < -0.01) negFinal++;
+    return { code: m.code, erp: mr ? (ttxt(mr.override) || mr.erp) : '', erpSource: mr ? (ttxt(mr.override) ? 'USER OVERRIDE' : mr.src) : '', rule: mr ? mr.rule : '', adjQty: Z, adjAmt: AA, finalQty: AB, finalAmt: AC, issue: [AB < -TOL_Q && 'NEGATIVE QTY', AC < -0.01 && 'NEGATIVE AMOUNT',
+      Math.abs(AB) <= TOL_Q && Math.abs(AC) > 0.01 && 'RESIDUAL AMOUNT', Math.abs(AB) > TOL_Q && Math.abs(AC) <= 0.01 && 'ZERO VALUE'].filter(Boolean).join(' / '), postedPC: AD, method: AE, status: AF };
   });
   const erpClosing = step3.summary.closingAmt;
   const bridge = sumAC - erpClosing - sumAA;
@@ -521,7 +538,7 @@ export function wipFinal(step3, control, map) {
 /** ERPs that have PC lots ("PC-" prefix) in STEP 2 this period – the only systems ACTUAL_USAGE / ERP_AMOUNT can allocate into. */
 export function pcLotErps(step2) {
   const out = new Set();
-  for (const p of (step2 && step2.pc) || []) if (['T', 'O'].includes(utxt(p.erp)) && ttxt(p.pcNo).slice(0, 3).toUpperCase() === 'PC-') out.add(utxt(p.erp));
+  for (const p of (step2 && step2.pc) || []) if (['T', 'O'].includes(utxt(p.erp)) && k(p.pcNo).slice(0, 3).toUpperCase() === 'PC-') out.add(utxt(p.erp));
   return out;
 }
 /** INPUT materials on ERP_AMOUNT whose ERP has no PC lot this period: BUILD will report them BLOCK – NO ALLOCATION BASIS. */
@@ -543,7 +560,7 @@ export function negHoldRows(step3, control, map, register, period, notes = null)
   const prev = new Map(((register && register.rows) || []).map((r) => [k(r.code), r]));
   const names = new Map(step3.rows.map((m) => [k(m.code), txt(m.name)]));
   const nt = notes || {};
-  return wf.rows.filter((r) => r.finalQty < -0.000001).map((r) => {
+  return wf.rows.filter((r) => r.finalQty < -TOL_Q || r.finalAmt < -0.01).map((r) => {
     const key = k(r.code); const p = prev.get(key);
     const streak = p ? (num(p.streak) || 1) + 1 : 1;
     return { code: key, name: names.get(key) || '', erp: r.erp, qty: r.finalQty, amt: r.finalAmt, streak, firstPeriod: p ? p.firstPeriod || register.fromPeriod : period, prevNote: p ? p.note || '' : '', note: ttxt(nt[key] && nt[key].note) ? nt[key].note : '', noteBy: nt[key] ? nt[key].by || '' : '' };
@@ -563,7 +580,7 @@ export function postedByLot(engDyn) {
   const m = new Map();
   for (const e of engDyn) {
     if (e.Y !== 'Y') continue;
-    const key = `${e.erp}|${e.pc}|${e.prod}`;
+    const key = [e.erp,e.pc,e.prod].map(k).join('|');
     const v = m.get(key) || { qty: 0, amt: 0 };
     v.qty += e.Z; v.amt += e.AA; m.set(key, v);
   }
@@ -576,7 +593,7 @@ export function buildFingerprint(input, erpMap, step2, step3, basis = 'QTY', foc
   const inp = (input || []).map((r) => [utxt(r.code), num(r.basisQty), num(r.basisAmt), utxt(r.option)].join('~')).sort().join('|');
   const map = ((erpMap && erpMap.rows) || []).filter((r) => ttxt(r.override)).map((r) => utxt(r.code) + '=' + utxt(r.override)).sort().join('|');
   const focKeys = Object.keys(focQty || {}).sort().join(',');
-  const str = [inp, map, step2 ? step2.runAt : '', step3 ? step3.runAt : ''].join('#') + (basis === 'AMOUNT' ? '#AMT' : '') + (focKeys ? '#FOC:' + focKeys : '');
+  const str = ['1.18.2', inp, map, step2 ? step2.runAt : '', step3 ? step3.runAt : ''].join('#') + (basis === 'AMOUNT' ? '#AMT' : '') + (focKeys ? '#FOC:' + focKeys : '');
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = Math.imul(h2 ^ c, 2246822519) >>> 0; }
   return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');

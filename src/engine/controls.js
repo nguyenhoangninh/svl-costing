@@ -122,7 +122,7 @@ export function step3Controls(st) {
   const opStatus = op ? op.status || 'NOT VALIDATED' : 'NO DATA';
   const opAmt = op && op.stats ? op.stats.totalAmt : 0;
   const rows = [
-    cp('01', 'Trạng thái Opening WIP', 'READY', opStatus, '', opStatus === 'READY' ? 'PASS' : opStatus.includes('READY') ? 'REVIEW' : 'BLOCK', 'Kết quả validate WIP_OPENING'),
+    cp('01', 'Trạng thái Opening WIP', 'READY', opStatus, '', opStatus === 'READY' ? 'PASS' : opStatus.startsWith('READY') ? 'REVIEW' : 'BLOCK', 'Kết quả validate WIP_OPENING'),
     cp('02', 'Kỳ Opening WIP = kỳ báo cáo', period, op ? op.period : '', '', op && op.period === period ? 'PASS' : 'BLOCK', 'Chặn lệch kỳ'),
   ];
   if (!s3) {
@@ -224,7 +224,7 @@ export function step3bControls(x) {
     cp('14', 'WIP_ALLOCATION = vế WIP CONTROL', sumZ, wf ? wf.approvedAdj : 0, (wf ? wf.approvedAdj : 0) - sumZ, Math.abs((wf ? wf.approvedAdj : 0) - sumZ) <= TOLA ? 'PASS' : 'CHECK', '03_WIP_ALLOCATION cột Direct Adj Amount'),
     cp('15', 'ENGINE → PC = vế PC CONTROL ★', sumABnon632, engPosted, engPosted - sumABnon632, Math.abs(engPosted - sumABnon632) <= TOLA ? 'PASS' : 'BLOCK', 'Số thực sự vào PC-P'),
     cp('16', 'WIP cuối = Closing ERP + điều chỉnh', wf ? wf.erpClosing + wf.approvedAdj : 0, wf ? wf.finalClosing : 0, wf ? wf.bridge : 0, wf && wf.bridgeStatus === 'PASS' ? 'PASS' : 'CHECK', 'Final Closing WIP'),
-    cp('17', 'Vật tư WIP âm còn lại', 0, wf ? wf.negFinal : 0, wf ? wf.negFinal : 0, wf && wf.negFinal === 0 ? 'PASS' : 'REVIEW', 'Final closing qty < 0'),
+    cp('17', 'Vật tư WIP âm còn lại', 0, wf ? wf.negFinal : 0, wf ? wf.negFinal : 0, wf && wf.negFinal === 0 ? 'PASS' : 'REVIEW', 'Final closing qty < 0 hoặc giá trị âm'),
     // v1.15.3: STEP 4 not run yet is the next step, not a 3B rerun – INFO; RERUN STEP 4 only when STEP 4 ran with another 3B amount
     (step4Posted === undefined || step4Posted === null)
       ? cp('18', 'STEP 4 nhận = ENGINE posted', engPosted, '', '', 'INFO', 'STEP 4 chưa chạy – STEP 4 sẽ nhận số 3B khi chạy')
