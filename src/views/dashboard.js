@@ -3,11 +3,13 @@
 //   filter bar (khách hàng · sản phẩm) · 6 KPI cards with the change against the previous period · monthly trend
 //   (Sales / Returns Database, GP from the periods that have STEP 5 on this device) · revenue plan gauge · GP % by customer ·
 //   top products · top customers · revenue mix · lowest GP % · detail tables · checks.
-import { customerPL, productPL, filterRes, monthlyRevenue, prevMonth, growth, NO_PROD } from '../engine/custpl.js';
+import { customerPL, productPL, filterRes, monthlyRevenue, prevMonth, growth, NO_PROD, custKey } from '../engine/custpl.js';
 import { journalCheck } from '../engine/journal.js';
 import { dashboardQuality, comparableAverageUnit, applyCustMap } from '../engine/dashboard-quality.js';
 import { invoiceDetail, gpBridge, profitSignals } from '../engine/dashboard-intelligence.js';
 
+import {performance,months} from './performance.js';
+const pf={calendar:false,tab:'',id:'',metric:'net',scope:'month',rank:'gp',n:5,floor:0};
 let A = null;
 export function install(api) { A = api; }
 /** Revenue plan of the period (kế hoạch doanh thu / GP %), saved with the period like the other blobs. */
@@ -21,6 +23,7 @@ const F = { period: '', cust: '', prod: '', detail: false };   // filters of the
 const HIST = new Map();                          // other periods → their STEP 5 result (null when none on this device)
 const PREVSRC = { period: '', source: '', verified: false, rev: null, error: '', offline: false }; // where the previous-period comparison came from (v1.14.86, NEW-05)
 let loading = '';
+const unverified=new Set();
 
 const esc = (v) => A.esc(v);
 const money = (v) => A.fmtNum(v);
@@ -172,7 +175,8 @@ async function loadHistory(period, el) {
   if (loading === period) return;
   const known = new Set(A.periods ? A.periods() : []);
   const prev = prevMonth(period), y = period.slice(0, 4);
-  const want = [...known].filter((p) => p < period && p.slice(0, 4) === y);
+  const start = [months(period)[0], y+"-01"].sort()[0];
+  const want = [...known].filter(p => p < period && p >= start).sort().reverse();
   if (known.has(prev)) want.push(prev);
   const todo = [...new Set(want)].filter((p) => !HIST.has(p));
   if (!todo.length) return;
@@ -180,17 +184,21 @@ async function loadHistory(period, el) {
   try {
     for (const p of todo) {
       let r = null;
-      // STEP 5 of the period on this device; the previous period is also looked up on the cloud when this device has nothing
-      if (p === prev && A.readPeriod) {
-        // v1.14.86 (audit NEW-05): the comparison period is read as the cloud holds it now (verified), not from a stale cache
-        try { const rv = await A.readPeriod(p, ['step5']); r = rv.d && rv.d.step5; PREVSRC.period = p; PREVSRC.source = rv.source; PREVSRC.verified = !!rv.verified; PREVSRC.rev = rv.rev ?? null; PREVSRC.error = rv.error || ''; PREVSRC.offline = !!rv.offline; } catch (e) { r = null; PREVSRC.period = p; PREVSRC.verified = false; PREVSRC.error = (e && e.message) || String(e); }
-      } else {
-        try { r = A.loadStep5 ? await A.loadStep5(p) : null; } catch { r = null; }
-      }
+      let info;
+      try {
+        info=A.readPeriod ? await A.readPeriod(p, ['step5']) : {d:{step5:await A.loadStep5?.(p)},offline:true};
+        r=info.d?.step5;
+      } catch(e) { info={error:e?.message||String(e)}; }
+      if(period!==F.period)return;
+      if(r && !info.verified)unverified.add(p);
+      if(p===prev && A.readPeriod)Object.assign(PREVSRC,{
+        period:p,source:info.source,verified:!!info.verified,rev:info.rev??null,
+        error:info.error||'',offline:!!info.offline
+      });
       HIST.set(p, r && r.period === p ? r : null);
     }
-  } finally { loading = ''; }
-  if (el.isConnected && A.S.period === period) view(el);
+  } finally { if(loading===period)loading = ''; }
+  if (el.isConnected && A.S.period === period && el.querySelector('#pf')) view(el);
 }
 
 /** Where the previous-period comparison came from (v1.14.86, NEW-05). */
@@ -209,11 +217,26 @@ export function view(el) {
   const S = A.S; const D5 = A.derived().d5; const resRaw = D5 ? D5.res : null;
   // v1.18.0 (audit NEW-03): verified customer-name merges apply to the dashboard figures only (JE07 / exports unchanged)
   const res0 = applyCustMap(resRaw, S.d.custMap);
-  if (F.period !== S.period) { F.period = S.period; F.cust = ''; F.prod = ''; HIST.clear(); Object.assign(PREVSRC, { period: '', source: '', verified: false, rev: null, error: '', offline: false }); }
+  if (F.period !== S.period) { F.period = S.period; F.cust = ''; F.prod = ''; HIST.clear(); unverified.clear(); Object.assign(PREVSRC, { period: '', source: '', verified: false, rev: null, error: '', offline: false }); }
+  const signature=JSON.stringify([S.period,F.cust,F.prod]);
+  if(pf.signature!==signature)Object.assign(pf,{signature,id:'',month:null});
+  const history=p=>applyCustMap(HIST.get(p),S.d.custMap);
+  const panel=db=>performance(el,{period:S.period,db,esc,local:unverified,get:p=>filterRes(p===S.period?res0:history(p),F)},pf,()=>view(el));
+  const revenue=()=>{
+    const aliases=new Map((S.d.custMap?.rows||[]).map(r=>[custKey(r.from),r.to]));
+    const mapped=book=>!F.cust||!aliases.size||!book?.rows?book:{...book,rows:book.rows.map(r=>{
+      const name=aliases.get(custKey(r.customer));
+      return name?{...r,customer:name}:r;
+    })};
+    return monthlyRevenue(mapped(S.d.salesDB),mapped(S.d.returnsDB),F);
+  };
   const full = customerPL(res0);
   const head = (right) => `<header class="ph dx-head"><div><h1>Dashboard điều hành · Doanh thu & lãi gộp</h1><p class="lead">Kỳ ${esc(S.period)} · theo khách hàng và sản phẩm · lấy từ STEP 5 (FIFO COGS). Lãi gộp = doanh thu thuần − giá vốn; chưa trừ dự phòng TK 2294 (màn 5P).</p></div>${right || ''}</header>`;
   if (!full) {
-    el.innerHTML = `<section class="page">${head('')}${A.emptyNote('Chưa có kết quả FIFO COGS (STEP 5.2) của kỳ này nên chưa có doanh thu và giá vốn theo khách hàng.', 'step5', 'Mở STEP 5.2')}</section>`;
+    el.innerHTML = `<section class="page">${head('')}${A.emptyNote('Chưa có kết quả FIFO COGS (STEP 5.2) của kỳ này nên chưa có doanh thu và giá vốn theo khách hàng.', 'step5', 'Mở STEP 5.2')}<section id="pf"></section></section>`;
+    F.cust=F.prod='';
+    panel(revenue());
+    loadHistory(S.period,el);
     return;
   }
   if (F.cust && !full.rows.some((r) => r.cust === F.cust)) F.cust = '';
@@ -227,8 +250,8 @@ export function view(el) {
   const prev = prevMonth(S.period);
 
   // ---- comparisons: previous period (STEP 5 when available, else the Sales Database), same month last year (Sales Database)
-  const db = monthlyRevenue(S.d.salesDB, S.d.returnsDB, F);
-  const prevRes = HIST.get(prev) || null;
+  const db = revenue();
+  const prevRes = history(prev) || null;
   const comparisonSource = prevRes ? 'STEP 5 kỳ trước' : 'Sales Database kỳ trước · chỉ dùng đối chiếu doanh thu';
   const pT = totalsOf(prevRes);
   const pDb = db.get(prev) || null;
@@ -236,10 +259,14 @@ export function view(el) {
   const prevQty = pT ? pT.qty : pDb ? pDb.qty : null;
   const lyDb = db.get(`${yy - 1}-${String(mm).padStart(2, '0')}`) || null;
   let ytd = 0, ytdLy = 0, hasLy = false;
-  for (let m = 1; m <= mm; m++) {
-    const k = `${yy}-${String(m).padStart(2, '0')}`, kl = `${yy - 1}-${String(m).padStart(2, '0')}`;
-    ytd += m === mm ? t.net : (db.get(k) || { net: 0 }).net;
-    if (db.has(kl)) { hasLy = true; ytdLy += db.get(kl).net; }
+  const periods=months(S.period,pf.calendar);
+  hasLy=true;
+  for(const k of periods){
+    const kl=(Number(k.slice(0,4))-1)+k.slice(4);
+    const current=k===S.period?t:totalsOf(history(k))||db.get(k);
+    if(!current||!db.has(kl)){hasLy=false;continue;}
+    ytd+=current.net;
+    ytdLy+=db.get(kl).net;
   }
   // Company-wide VND / quantity is misleading when the mix has different products or UOM.
   const unit = comparableAverageUnit(res);
@@ -262,7 +289,7 @@ export function view(el) {
   const pts = [];
   for (let m = 1; m <= 12; m++) {
     const k = `${yy}-${String(m).padStart(2, '0')}`, kl = `${yy - 1}-${String(m).padStart(2, '0')}`;
-    const h = m === mm ? t : m < mm ? totalsOf(HIST.get(k)) : null;
+    const h = m === mm ? t : m < mm ? totalsOf(history(k)) : null;
     pts.push({
       m,
       cur: m === mm ? t.net : m < mm ? (h ? h.net : db.has(k) ? db.get(k).net : null) : null,
@@ -362,6 +389,7 @@ export function view(el) {
     <div class="dx-kpis">${kpis}</div>
     <p class="dx-source-line">Nguồn so sánh: ${esc(comparisonSource)} · GP kỳ trước chỉ hiển thị khi có STEP 5 · Nhấn tên khách hàng / mã sản phẩm để truy xuất hóa đơn.</p>
     ${PREVSRC.period ? `<p class="muted dx-note dx-verify${PREVSRC.verified || PREVSRC.offline ? '' : ' dx-warn'}">${prevSrcNote()}</p>` : ''}
+    <section id="pf"></section>
     ${qualityBox}
     ${custMergeBox(full, S.d.custMap)}
     ${intelBox}
@@ -436,6 +464,7 @@ export function view(el) {
     onExport: A.exportTable('Dashboard_Invoice_Detail', invoiceCols),
   });
   const on = (sel, ev, fn) => { const n = el.querySelector(sel); if (n) n.addEventListener(ev, fn); };
+  panel(db);
   on('#dx-cust', 'change', (e) => { F.cust = e.target.value; view(el); });
   on('#dx-prod', 'change', (e) => { F.prod = e.target.value; view(el); });
   on('#dx-reset', 'click', () => { F.cust = ''; F.prod = ''; view(el); });

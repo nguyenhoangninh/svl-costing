@@ -115,3 +115,28 @@ ok('empty state without STEP 5', el2.innerHTML.includes('Chưa có kết quả F
 
 console.log(`\n${n - bad}/${n} dashboard render checks passed`);
 process.exit(bad ? 1 : 0);
+
+const {months,aggregate,performance}=await import('../src/views/performance.js');
+const {default:assert}=await import('node:assert/strict');
+assert.equal(months('2027-03').length,12);
+assert.equal(months('2027-01')[0],'2026-04');
+assert.equal(months('2027-01',true).length,1);
+assert.equal(months('2026-04').length,1);
+assert.equal(aggregate([{net:100,gp:40},{net:200,gp:20},{net:900}]).gpPct,.2);
+assert.equal(aggregate([{net:0,gp:-5}]).gpPct,null);
+assert.equal(aggregate([{net:200}]),null);
+const pfRoot={},ctx={period:'2026-08',db:new Map([['2026-06',{net:990}]]),esc:A.esc,get:p=>p===RES.period?{...RES,sales:RES.sales.map((s,i)=>({...s,seq:i+1})),detail:[{line:1,lid:'LOT-1'},{line:2,lid:'LOT-2'}]}:p===PREV.period?PREV:null};
+const st={tab:'',metric:'net',scope:'month',rank:'gp',n:5,floor:0};
+performance({querySelector:()=>pfRoot},ctx,st,()=>{});
+assert.match(pfRoot.innerHTML,/Sales DB/);
+assert.equal(pfRoot.innerHTML.split('<circle ').length-1,2);
+const clickPF=(pf,value,id)=>pfRoot.onclick({target:{closest:()=>({dataset:{pf,id},value})}});
+clickPF('tab','prod');
+assert.match(pfRoot.innerHTML,/Product one/);
+clickPF('cell','4','P1');
+assert.match(pfRoot.innerHTML,/LOT-1/);
+assert.doesNotMatch(pfRoot.innerHTML,/LOT-2/);
+clickPF('tab','cust');
+clickPF('pick','A');
+assert.match(pfRoot.innerHTML,/2026-07/);
+console.log('Fiscal YTD, weighted GP, missing costs, SKU, customer and FIFO drill passed');
