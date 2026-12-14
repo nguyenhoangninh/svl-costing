@@ -64,6 +64,24 @@ ok('VI: app-written column headers in Vietnamese (rework)', t.includes('Mã rewo
 await page.goto(base + '#provision'); await sleep(1200);
 t = await text(page);
 ok('VI: 5P tab title in Vietnamese', t.includes('Dự phòng FG · TK 2294') && !t.includes('FG provision · TK 2294'));
+// v1.18.0 (audit TST-03): every screen in English holds no app-written Vietnamese text (data and notes typed in the test
+// are excluded). A new Vietnamese string without an English entry turns this red and is listed.
+await page.click('#lang'); await sleep(800);
+const ROUTES = ['cc', 'dashboard', 'workshop', 'step1', 'step2', 'rework', 'opening', 'step3', 'p3b', 'sales', 'gl', 'step4', 'fgprod', 'fgopen', 'step5', 'rwflow', 'salesreturn', 'provision', 'close', 'trace', 'data', 'audit', 'settings'];
+const left = [];
+for (const r of ROUTES) {
+  await page.goto(base + '#' + r); await sleep(900);
+  const found = await page.evaluate(() => {
+    const re = /[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]/i;
+    const out = new Set(); const w = document.createTreeWalker(document.querySelector('main') || document.body, NodeFilter.SHOW_TEXT); let n;
+    while ((n = w.nextNode())) { const t = n.textContent.replace(/\s+/g, ' ').trim(); if (t && re.test(t) && !/Kiểm thử/.test(t) && !n.parentElement.closest('select,textarea,[data-no-i18n]')) out.add(t); }
+    return [...out];
+  });
+  for (const t of found) left.push(`${r}: ${t}`);
+}
+if (process.env.I18N_DUMP) console.log(left.join('\n'));
+ok('TST-03: no Vietnamese app text left on 23 screens in English', left.length === 0, `${left.length} left: ${left.slice(0, 6).join(' | ')}`);
+await page.click('#lang'); await sleep(500);
 await page.evaluate(() => { try { localStorage.removeItem('svl.lang'); } catch {} });
 
 ok('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));

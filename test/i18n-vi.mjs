@@ -1,6 +1,7 @@
 // Vietnamese-mode translation (v1.14.72): the English text the app writes itself is shown in Vietnamese,
 // data and engine status codes are left alone, and English mode still reads the Vietnamese source.
-import { trVi, tr } from '../src/i18n.js';
+import { trVi, tr, loadEnglish } from '../src/i18n.js';
+await loadEnglish(); // v1.18.0: the English dictionary is loaded on demand
 import { VI_FROM_EN } from '../src/i18n-vi.js';
 
 let total = 0, fail = 0;

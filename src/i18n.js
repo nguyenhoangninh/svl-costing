@@ -4,7 +4,8 @@
 // re-renders are covered without touching each view. Numbers are matched as {#} and put back in order.
 // v1.14.72: in Vietnamese mode the English text the app writes itself (checks, notes, labels) is looked up in
 // VI_FROM_EN (src/i18n-vi.js) the same way. Text that is not in a dictionary (data, rare messages) stays as it is.
-import { EN, MSG_EXACT, MSG_PREFIX, MSG_WILD, SRC_EXACT, SRC_WILD } from './i18n-en.js';
+// v1.18.0 (audit PRF-03): the English dictionary (src/i18n-en.js, ~300 KB) is loaded only when English is chosen.
+let EN = {}, MSG_EXACT = {}, MSG_PREFIX = [], SRC_EXACT = {};
 import { VI_FROM_EN } from './i18n-vi.js';
 
 const KEY = 'svl.lang';
@@ -15,9 +16,20 @@ export const getLang = () => lang;
 
 const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // messages with values inside: compiled once; the values are kept as they are
-const WILD = MSG_WILD.map((w) => ({ re: new RegExp('^' + w.vi.map((p) => esc(p.replace(/\s+/g, ' '))).join('([\\s\\S]*?)') + (w.prefix ? '([\\s\\S]*)$' : '$')), en: w.en, prefix: w.prefix }));
+let WILD = [], SRC = [];
+let enLoad = null;
+/** Load and compile the English dictionary once; resolves when tr() can translate. */
+export function loadEnglish() {
+  if (!enLoad) enLoad = import('./i18n-en.js').then((m) => {
+    EN = m.EN; MSG_EXACT = m.MSG_EXACT; MSG_PREFIX = m.MSG_PREFIX; SRC_EXACT = m.SRC_EXACT;
+    WILD = m.MSG_WILD.map((w) => ({ re: new RegExp('^' + w.vi.map((p) => esc(p.replace(/\s+/g, ' '))).join('([\\s\\S]*?)') + (w.prefix ? '([\\s\\S]*)$' : '$')), en: w.en, prefix: w.prefix }));
+    SRC = compileSrc(m.SRC_WILD);
+    CACHE.clear();
+  });
+  return enLoad;
+}
 // source segments with values: most specific first; each pattern is only tried when its longest literal piece is present
-const SRC = SRC_WILD.map(([vi, en]) => {
+const compileSrc = (list) => list.map(([vi, en]) => {
   const parts = vi.split('{*}');
   const lit = parts.map((p) => p.trim()).sort((a, b) => b.length - a.length)[0] || '';
   return { re: new RegExp('^' + parts.map((p) => esc(p)).join('([\\s\\S]*?)') + '$'), en, lit, size: parts.join('').length };
@@ -103,15 +115,20 @@ function trCore(core) {
 }
 // last resort: cut a composite message at its separators and translate the pieces (data pieces stay as they are)
 const SEPS = [/(?<=[.!?])\s+/, / – /, / · /, /; /, /: /, /, /];
+// v1.18.0 (audit TST-03): try every separator and keep the cut that leaves the least Vietnamese (the first separator that
+// translated anything used to win, e.g. " – " inside "8 vật tư · – vật tư bất thường · …" left most of it untranslated)
 function split(core) {
+  let best = null, bestN = Infinity;
   for (const re of SEPS) {
     const sep = core.match(re); if (!sep) continue;
     const parts = core.split(re); if (parts.length < 2) continue;
     let hit = false;
     const out = parts.map((p) => { const r = tr(p); if (r !== null) { hit = true; return r; } return p; });
-    if (hit) return out.join(re.source.startsWith('(?<=') ? ' ' : sep[0]);
+    if (!hit) continue;
+    const joined = out.join(re.source.startsWith('(?<=') ? ' ' : sep[0]); const n = viCount(joined);
+    if (n < bestN) { best = joined; bestN = n; if (n === 0) break; }
   }
-  return null;
+  return best;
 }
 // v1.14.72: English text the app writes itself, shown in Vietnamese (VI_FROM_EN). Same key rules as EN above.
 const VI_CACHE = new Map();
@@ -216,7 +233,8 @@ function restore(root = document.body) {
   }
 }
 /** Switch language and re-render. The app's own text is put back first, then the new language is applied to it. */
-export function setLang(l, rerender) {
+export async function setLang(l, rerender) {
+  if (l === 'en') await loadEnglish();
   lang = l === 'en' ? 'en' : 'vi';
   restore(document.body);
   try { localStorage.setItem(KEY, lang); } catch {}
@@ -249,7 +267,8 @@ function wrapDialogs() {
   }
 }
 /** Wire the header button and start watching the page. */
-export function initI18n(rerender) {
+export async function initI18n(rerender) {
+  if (lang === 'en') await loadEnglish();
   document.documentElement.lang = lang;
   wrapDialogs();
   const b = document.getElementById('lang');

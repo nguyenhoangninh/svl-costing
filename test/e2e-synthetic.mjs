@@ -180,6 +180,19 @@ try {
   await go('#close'); await page.waitForSelector('[data-act=s5-reopen]');
   const tR = await act('[data-act=s5-reopen]', /mở lại|MỞ LẠI|Không thể/i, 'reopen');
   ok('REOPEN works on the closed period', /Đã mở lại/.test(tR), tR);
+  // v1.18.0 (audit NEW-03): merge two different names on the dashboard only (period open again after REOPEN); JE07 by customer keeps both
+  await go('#dashboard'); await page.waitForSelector('#dx-merge-from', { timeout: 20000 });
+  const omega = custOpts.find((c) => /omega/i.test(c)), tect = custOpts.find((c) => /tectronic/i.test(c));
+  await page.selectOption('#dx-merge-from', omega); await page.selectOption('#dx-merge-to', tect);
+  await page.click('#dx-merge'); await sleep(800);
+  const custAfter = await page.$$eval('#dx-cust option', (o) => o.map((x) => x.value).filter(Boolean));
+  ok('dashboard NEW-03: merging "Omega Bags" into Tectronic leaves one customer and lists the merge', custAfter.length === 1 && (await page.textContent('.dx-custmerge')).includes(omega), JSON.stringify(custAfter));
+  await go('#cc'); await page.waitForSelector('table.cp');
+  const jeM = await page.$$eval('table.cp tr', (rows) => rows.map((r) => [...r.children].map((c) => c.textContent.trim())).filter((c) => c[0] === 'JE07'));
+  ok('dashboard NEW-03: JE07 by customer is unchanged by the dashboard merge (2 lines)', jeM.length === 2, JSON.stringify(jeM));
+  await go('#dashboard'); await page.waitForSelector('[data-dx-unmerge]');
+  await page.click('[data-dx-unmerge]'); await sleep(800);
+  ok('dashboard NEW-03: unmerge restores 2 customers', (await page.$$eval('#dx-cust option', (o) => o.map((x) => x.value).filter(Boolean))).length === 2);
 } catch (e) {
   ok('flow completed without an exception', false, e.message.split('\n')[0]);
 }

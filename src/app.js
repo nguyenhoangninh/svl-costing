@@ -49,7 +49,7 @@ const S = {
   d: emptyData(), dirty: new Set(), sync: 'local', syncMsg: '',
   dsView: 'PC-P-T',
 };
-function emptyData() { return { datasets: {}, importLog: {}, importAck: null, step2: null, consumeCfg: null, consFg: null, register: null, opening: null, step3: null, audit: [], erpMap: null, wipadj: null, salesImport: null, salesDB: null, returnsImport: null, returnsDB: null, fgProd: null, rwCfg: null, soPrice: [], manualPrice: [], pm: null, gl: null, directAdj: [], step4: null, lotCheck: null, lotParams: null, fgRef: null, fgOpen: null, step5: null, fgHistory: null, fifoOverrides: null, s5cfg: null, fgItems: null, closed: null, closedEver: null, rwArchive: null, pcAdj: null, dashPlan: null, negHold: null }; }
+function emptyData() { return { datasets: {}, importLog: {}, importAck: null, step2: null, consumeCfg: null, consFg: null, register: null, opening: null, step3: null, audit: [], erpMap: null, wipadj: null, salesImport: null, salesDB: null, returnsImport: null, returnsDB: null, fgProd: null, rwCfg: null, soPrice: [], manualPrice: [], pm: null, gl: null, directAdj: [], step4: null, lotCheck: null, lotParams: null, fgRef: null, fgOpen: null, step5: null, fgHistory: null, fifoOverrides: null, s5cfg: null, fgItems: null, closed: null, closedEver: null, rwArchive: null, pcAdj: null, dashPlan: null, negHold: null, custMap: null }; }
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const app = () => $('#main');
@@ -1799,7 +1799,7 @@ async function newPeriod() {
     else toast(`Chưa chuyển Opening WIP / Rework B/F từ kỳ ${adjP} (chưa đóng). Dùng “Roll forward” ở STEP 3 sau khi đóng kỳ ${adjP}.`, 'review');
   }
   if (prevD) {
-    const cf = { ...P2.carryForward(prevD, p), ...P3.carryForward(prevD, p), ...FGP.carryForward(prevD, p) }; const took = [];
+    const cf = { ...P2.carryForward(prevD, p), ...P3.carryForward(prevD, p), ...FGP.carryForward(prevD, p), ...DBV.carryForward(prevD) }; const took = [];
     for (const [k, val] of Object.entries(cf)) { const cur = S.d[k]; if (cur === null || cur === undefined || (Array.isArray(cur) && !cur.length)) { S.d[k] = val; took.push(k); } }
     if (took.length) { audit('CARRY FORWARD', `${S.period} ← ${took.join(', ')}`); markDirty(...took, 'audit'); }
   }
@@ -2185,7 +2185,7 @@ RWV.install({ S, esc, pill, fmtNum, fmtTs, kpi, kpiN, emptyNote, mountTable, exp
 FGP.install({ S, esc, pill, fmtNum, fmtTs, kpi, kpiN, emptyNote, mountTable, exportTable, exportBook, markDirty, audit, toast, busy, parseFile, guardEdit: guardMutate, canEdit: canEditPeriod, who: () => (store.cloud.user ? store.cloud.user.email : 'thiết bị này'), render, derived: derivedNow, loadPeriodData });
 P3.install({ adoptCommit: async (p, meta) => { if (!meta) return; await store.localSet(lk(p, 'cloudRev'), meta.rev); await store.localSet(lk(p, 'cloudAt'), meta.updatedAt); if (p === S.period) { S.sync = 'synced'; S.syncMsg = ''; renderSync(); } }, setPendingTransition: (t) => { S.pendingTransition = t; }, refreshPrevDrift: () => checkPrevDrift(), approvals: () => S.approvals || {}, approvalWrite, cloudOn: () => !!store.cloud.user, cloudMeta: (p) => store.cloudMeta(p), syncNow, S, esc, pill, fmtNum, fmtTs, cpVal, cpTable, kpi, kpiN, emptyNote, mountTable, exportTable, exportBook, markDirty, audit, toast, busy, parseFile, guardEdit: guardMutate, canEdit: canEditPeriod, parseNum, isAdmin: () => store.isAdmin(), who: () => (store.cloud.user ? store.cloud.user.email : 'thiết bị này'), render, derived: derivedNow, loadPeriodData });
 PV.install({ loadPeriodData, S, esc, pill, fmtNum, fmtTs, kpi, emptyNote, mountTable, exportTable, markDirty, audit, toast, busy, parseFile, guardEdit: guardMutate, canEdit: canEditPeriod, who: () => (store.cloud.user ? store.cloud.user.email : 'thiết bị này'), render, derived: derivedNow });
-DBV.install({ S, esc, pill, fmtNum, fmtTs, kpi, emptyNote, mountTable, exportTable, toast, render, derived: derivedNow, exportHachToan: () => exportHachToan(), loadStep5: (p) => store.localGet(lk(p, 'step5')), loadPeriodData, readPeriod: (p, names) => readPeriodVerified(p, names), periods: () => S.allPeriods || S.periods || [], markDirty, audit, parseNum, guardEdit: guardMutate, closedGuard: () => P3.closedGuard(), who: () => (store.cloud.user ? store.cloud.user.email : 'thiết bị này') });
+DBV.install({ isAdmin: () => store.isAdmin(), S, esc, pill, fmtNum, fmtTs, kpi, emptyNote, mountTable, exportTable, toast, render, derived: derivedNow, exportHachToan: () => exportHachToan(), loadStep5: (p) => store.localGet(lk(p, 'step5')), loadPeriodData, readPeriod: (p, names) => readPeriodVerified(p, names), periods: () => S.allPeriods || S.periods || [], markDirty, audit, parseNum, guardEdit: guardMutate, closedGuard: () => P3.closedGuard(), who: () => (store.cloud.user ? store.cloud.user.email : 'thiết bị này') });
 
 // ======================= boot =======================
 (async function boot() {

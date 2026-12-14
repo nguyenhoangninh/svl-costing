@@ -1,8 +1,18 @@
 // Executive dashboard read-only diagnostics. Never mutate STEP 5, JE, or source datasets.
 import { num, ttxt } from './util.js';
-import { customerPL } from './custpl.js';
+import { customerPL, custKey } from './custpl.js';
 const key = (s) => ttxt(s).normalize('NFKC').toLocaleUpperCase('vi-VN').replace(/\s+/g, ' ').trim();
 const EPS = 1;
+// v1.18.0 (audit NEW-03): names that differ only by case / spacing are already one customer (custKey, also in JE07).
+// Names that differ otherwise ("Tectronic Co., Ltd" / "TECTRONIC LTD") can be merged for the DASHBOARD only, after the user
+// has verified one customer code. The STEP 5 result, JE07 by customer and every export keep the names as imported.
+/** A copy of the STEP 5 result whose sales rows carry the merged customer name (map rows: { from, to }, matched by custKey). */
+export function applyCustMap(res, map) {
+  const rows = (map && map.rows) || [];
+  if (!res || !Array.isArray(res.sales) || !rows.length) return res;
+  const to = new Map(rows.map((r) => [custKey(r.from), ttxt(r.to)]));
+  return { ...res, sales: res.sales.map((s) => (to.has(custKey(s.cust)) ? { ...s, cust: to.get(custKey(s.cust)) } : s)) };
+}
 export function dashboardQuality(res, freshness = 'CURRENT') {
   const issues = [];
   if (!res || !Array.isArray(res.sales)) return { status: 'NO_DATA', issues: [], totals: { critical: 0, review: 0 }, eligible: false };
@@ -17,7 +27,7 @@ export function dashboardQuality(res, freshness = 'CURRENT') {
     names.get(k).add(name);
   }
   const alias = [...names.values()].filter((set) => set.size > 1).flatMap((set) => [...set]);
-  if (alias.length) issues.push({ id: 'customer-alias', severity: 'review', title: 'Khách hàng có tên viết khác nhau', detail: `${alias.length} tên có thể trùng: ${alias.slice(0, 4).join(' / ')}. Chỉ gộp sau khi xác minh mã khách hàng.`, target: 'dashboard' });
+  if (alias.length) issues.push({ id: 'customer-alias', severity: 'review', title: 'Khách hàng có tên viết khác nhau', detail: `${alias.length} cách viết chỉ khác chữ hoa / khoảng trắng đã được cộng chung (dashboard và JE07): ${alias.slice(0, 4).join(' / ')}. Tên khác hẳn nhưng cùng một khách hàng: gộp ở thẻ Gộp tên khách hàng sau khi xác minh mã khách hàng.`, target: 'dashboard' });
   let noCost = 0, review = 0, unassigned = 0, zeroQty = 0;
   for (const s of res.sales) {
     if (s.acc !== '511') continue;

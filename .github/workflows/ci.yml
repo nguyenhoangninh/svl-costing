@@ -23,8 +23,9 @@ jobs:
       # v1.14.81 (audit AUD-12): run the whole npm test suite (unit, dashboard, NRV, synthetic STEP 2 → 5, rules,
       # styled export, export form, approvals, notifications, material cost, R6 basis, provision, Vietnamese mode),
       # so CI proves the same list as a local "npm test". Browser / fixture tests stay manual (test:e2e:*).
-      - name: Full test suite (npm test)
-        run: npm test
+      # v1.18.0 (audit TST-02): the same npm test under c8 – engine coverage may not drop below the floor (raise it, never lower)
+      - name: Full test suite (npm test) with the engine coverage floor
+        run: npx --yes c8@10 --check-coverage --statements 92 --branches 73.5 --include 'src/engine/**' --reporter=text-summary npm test
       - name: Release / PWA / security contract tests
         run: node test/release-contract.mjs
 
