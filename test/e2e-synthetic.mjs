@@ -167,6 +167,14 @@ try {
   const custOpts = await page.$$eval('#dx-cust option', (o) => o.map((x) => x.value).filter(Boolean));
   ok('dashboard: KPI cards render from STEP 5', kpis >= 6, String(kpis));
   ok('dashboard: customer filter lists 2 customers (Tectronic once)', custOpts.length === 2 && custOpts.filter((c) => /tectronic/i.test(c)).length === 1, JSON.stringify(custOpts));
+  await page.click('#pf [data-pf="tab"][value="prod"]');
+  await page.selectOption('#pf [data-opt="metric"]','gp');
+  await page.locator('#pf [data-pf="cell"]').first().click();
+  ok('dashboard: SKU GP opens invoice and FIFO layers', (await page.textContent('#pf')).includes('FIFO · Period'));
+  await page.click('#pf [data-pf="tab"][value="cust"]');
+  await page.locator('#pf [data-pf="pick"]').first().click();
+  ok('dashboard: customer trend renders', await page.locator('#pf svg circle').count()>0);
+  await page.click('#pf [data-pf="tab"][value=""]');
 
   // ---------- Bảng tổng hợp hạch toán export
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('#dash-export')]);

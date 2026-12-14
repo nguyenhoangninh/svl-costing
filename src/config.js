@@ -17,4 +17,4 @@ export const ALLOWED_EMAILS = []; // e.g. ['ten@gmail.com'] — optional UI chec
 export const CLOUD_COLLECTION = 'svl_costing_periods';
 
 // v1.17.0 (audit ARC-01): written by tools/sync-version.mjs from package.json – history lives in CHANGELOG.md
-export const APP_VERSION = 'web 1.18.2';
+export const APP_VERSION = 'web 1.19.0';

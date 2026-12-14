@@ -2,6 +2,8 @@
 
 Mỗi bản phát hành có một mục ở đầu tệp này (mới nhất trên cùng). Từ v1.17.0, phiên bản chỉ khai báo một nơi: `package.json`;
 `npm version <x.y.z> --no-git-tag-version` cập nhật `package.json` và tự ghi số phiên bản vào `src/config.js` và `sw.js` (tools/sync-version.mjs).
+> **v1.19.0 (14/12/2026)** – Dashboard quản trị. Theo dõi doanh thu, GP và GP %, lũy kế năm tài chính hoặc năm dương lịch, xếp hạng và tra cứu hóa đơn, lô FIFO theo sản phẩm và khách hàng.
+
 > **v1.18.2 (14/12/2026)** – F06–F16. Chuyển WIP sau 3B và Direct 632, kiểm tra số nhập, tỷ lệ và giá từng lô. FIFO giữ thứ tự và ngày hoàn thành.
 > - Đối chiếu số đầu kỳ đã chuyển trước đây. Kỳ mở cần BUILD và APPLY lại 3B, chạy lại 4 và 5.
 
