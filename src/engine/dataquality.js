@@ -26,12 +26,11 @@ export const DQ_HEADERS = ['Báo cáo', 'Loại bất thường', 'Dòng Excel',
 
 const cache = new WeakMap();
 const blank = (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
-// v1.14.91 (audit ACC-02 / ACC-05): a text cell is only confirmable when the costing engine (num, VBA rules) reads it as
-// the same number a person reads ("1234", "1,234.5"). "1.234.567" (num → 0), "1.234,5" (num → 1,2345), "1,5" (num → 15),
-// "1.234" (ambiguous) and TRUE / FALSE (num → −1 / 0) would be costed with a wrong value: they block until the file is fixed.
+// ERP confirmations remain limited to the original ungrouped or US-grouped format.
+// Other text conventions require correcting the source cells before STEP 2.
 const isText = (v) => !blank(v) && typeof v !== 'number';
 export function textReadable(v) {
-  if (typeof v !== 'string') return false;
+  if (typeof v !== 'string' || !/^\(?[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?\)?$/.test(v.trim())) return false;
   const p = parseUserNumber(v);
   return p.ok && p.value !== null && Math.abs(p.value - num(v)) < 1e-9;
 }

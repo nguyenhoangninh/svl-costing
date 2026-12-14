@@ -27,20 +27,13 @@ export function isNumeric(v) {
   if (v === null || v === undefined || v === '') return true; // IsNumeric(Empty) = True
   if (typeof v === 'number') return isFinite(v);
   if (typeof v === 'boolean') return true;
-  const s = String(v).trim().replace(/,/g, '');
-  if (s === '') return false;
-  return /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s) || /^\(\d+\.?\d*\)$/.test(s);
+  return parseLocaleNum(v) !== null;
 }
 
-/** VBA SafeCellNumber: CDbl if numeric else 0. */
+/** Preserve VBA defaults for optional cells. Required imports validate before conversion. */
 export function num(v) {
-  if (v === null || v === undefined || v === '') return 0;
-  if (typeof v === 'number') return isFinite(v) ? v : 0;
   if (typeof v === 'boolean') return v ? -1 : 0;
-  const s = String(v).trim().replace(/,/g, '');
-  if (/^\((\d+\.?\d*)\)$/.test(s)) return -parseFloat(s.slice(1, -1));
-  if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s)) return 0;
-  return parseFloat(s);
+  return parseLocaleNum(v) ?? 0;
 }
 
 /**
@@ -52,18 +45,18 @@ export function num(v) {
 export function parseLocaleNum(v) {
   if (v === null || v === undefined) return null;
   if (typeof v === 'number') return isFinite(v) ? v : null;
-  let s = String(v).trim().replace(/[\s ]/g, '');
-  if (s === '') return null;
-  let neg = false;
-  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
-  if (!/^[-+]?[\d.,]+$/.test(s) || !/\d/.test(s)) return null;
-  const lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
-  if (lc >= 0 && ld >= 0) s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
-  else if (lc >= 0) s = /^[-+]?\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, '') : (s.split(',').length === 2 ? s.replace(',', '.') : null);
-  else if ((s.match(/\./g) || []).length > 1) s = /^[-+]?\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : null;
-  if (s === null || !/^[-+]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
-  const n = parseFloat(s);
-  return neg ? -n : n;
+  let s = String(v).trim();
+  const neg = s.startsWith('(') && s.endsWith(')');
+  if (neg) s = s.slice(1, -1).trim();
+  if (neg && /^[+-]/.test(s)) return null;
+  if (/^[-+]?\d{1,3}([ \u00a0\u202f]\d{3})+([.,]\d+)?$/.test(s)) s = s.replace(/\s/g, '');
+  if (/^[-+]?0,\d+$/.test(s)) s = s.replace(',', '.');
+  else if (/^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+  else if (/^[-+]?\d{1,3}(\.\d{3})+,\d+$/.test(s) || /^[-+]?\d{1,3}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^[-+]?\d*,\d+$/.test(s)) s = s.replace(',', '.');
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? (neg ? -n : n) : null;
 }
 
 /** VBA HKey: header normalisation used for every header lookup. */

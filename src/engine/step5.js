@@ -1,7 +1,7 @@
 // STEP 5 — FG inventory by production lot, FIFO COGS, FG Rework FIFO (5B), FG History and month close.
 // Port of modSTEP5_FIFO (STEP5_Run_FIFO_COGS …), modSTEP2B_5B_FGRework (RW_RunMonthlyReworkFIFO …),
 // modSTEP5_MonthClose (STEP5_Build_FG_History_B333 / STEP5_Close_Month_B333) and the 05_RECONCILIATION formulas.
-import { txt, ttxt, utxt, num, nowISO, prevPeriod, serialToYMD, cellDateSerial, recognitionDate, fp } from './util.js';
+import { txt, ttxt, utxt, num, parseLocaleNum, nowISO, prevPeriod, serialToYMD, cellDateSerial, recognitionDate, fp } from './util.js';
 import * as RET from './return.js';
 import { bookOf } from './revenue.js';
 import { rwAllocate } from './step2.js';
@@ -71,6 +71,25 @@ const norm = (v) => utxt(v).replace(/[^A-Z0-9]/g, '');
 
 // ---------------------------------------------------------------- 5.1 opening FG
 /** Opening FG from a template / legacy "month detail" workbook (grids by sheet name). */
+function checkNumbers(sheet, row, cells, headers, cols) {
+  for (const col of cols) {
+    const value = cells[col];
+    if (col < 0 || value == null || (typeof value === 'string' && !value.trim())) continue;
+    // A single separator with three trailing digits can mean either decimal or grouping.
+    if (parseLocaleNum(value) === null || (typeof value === 'string' && /^\(?[+-]?[1-9]\d{0,2}[.,]\d{3}\)?$/.test(value.trim()))) {
+      throw new Error(sheet + ' · dòng ' + (row + 1) + ' · ' + headers[col] + ' = "' + String(value) + '". Hãy dùng ô số Excel hoặc số thập phân rõ nghĩa.');
+    }
+  }
+}
+
+function openingIssue(r, period) {
+  const src = periodText(r.srcPeriod);
+  if (src && (!/^\d{4}-(0[1-9]|1[0-2])$/.test(src) || src >= period)) return 'Source Period phải trước ' + period;
+  const prov = num(r.prov);
+  if (prov > 0 || prov < -num(r.tot)) return 'Provision VND phải từ -Total Amount đến 0';
+  return '';
+}
+
 export function importOpeningFG(grids, fileName, period) {
   const prevP = prevPeriod(period);
   const rows = []; let srcKind = '', srcLabel = '';
@@ -89,9 +108,11 @@ export function importOpeningFG(grids, fileName, period) {
     const cell = (x, h) => (C(h) < 0 ? undefined : x[C(h)]);
     const blank = (v) => v === undefined || v === null || ttxt(v) === '';
     const srcP = periodText(g[1] && g[1][4]) || prevP;
+    const numeric = ['Qty', 'RM cost', 'RM cost (Stock out)', 'RM Amount', '622 Amount', '627 Amount', 'Total Amount', 'Unit Cost', 'Sales Price (USD)', 'Provision USD (memo)', 'Provision VND (memo)', 'Net Inventory'].map(C);
     for (let r = 4; r < g.length; r++) {
       const x = g[r] || []; const prod = utxt(cell(x, 'Product Code'));
-      if (!prod && !s5t(cell(x, 'PC No.')) && num(cell(x, 'Qty')) === 0) continue;
+      if (H.every((_, i) => blank(x[i]))) continue;
+      checkNumbers(n, r, x, H, numeric);
       const qty = num(cell(x, 'Qty')), tot = num(cell(x, 'Total Amount')), rm = num(cell(x, 'RM Amount'));
       // RM split: filled in either column → the layer carries PC RM / Stock Out / WIP-rework adj (= RM − PC RM − Stock Out)
       const vPC = cell(x, 'RM cost'), vSO = cell(x, 'RM cost (Stock out)');
@@ -128,8 +149,11 @@ export function importOpeningFG(grids, fileName, period) {
     if (miss.length) throw new Error(`Thiếu cột trong ${pick} (dòng tiêu đề ${hr + 1}): ${miss.join(', ')}`);
     for (let r = hr + 1; r < g.length; r++) {
       const x = g[r] || []; const prod = utxt(x[c.prod]);
-      if (!prod || s5t(x[c.cm])) continue;
-      const qty = num(x[c.qty]); if (qty === 0 && num(x[c.tot]) === 0) continue;
+      if (s5t(x[c.cm])) continue; // already costed, outside opening inventory
+      const numeric = [c.qty, c.rm, c.tot, c.a622, c.a627, c.price, c.prov];
+      if (!prod && !s5t(x[c.pc]) && numeric.every(i => !ttxt(x[i]))) continue;
+      checkNumbers(pick, r, x, H, numeric);
+      const qty = num(x[c.qty]);
       const tot = num(x[c.tot]), a622 = num(x[c.a622]), a627 = num(x[c.a627]);
       rows.push({ period, srcPeriod: prevP, lid: `OP-${s5t(x[c.pc])}-R${r + 1}`, source: 'OPENING', pc: s5t(x[c.pc]), date: dateVal(x[c.dt]), mo: c.mo >= 0 ? s5t(x[c.mo]) : '', prod, name: c.name >= 0 ? s5t(x[c.name]) : '', loc: c.loc >= 0 ? s5t(x[c.loc]) : '', unit: c.unit >= 0 ? s5t(x[c.unit]) : '', qty, rm: c.rm >= 0 ? num(x[c.rm]) : tot - a622 - a627, a622, a627, tot, unitCost: qty !== 0 ? tot / qty : null, price: c.price >= 0 ? num(x[c.price]) : null, prov: c.prov >= 0 ? num(x[c.prov]) : null, cons: c.cons >= 0 ? s5t(x[c.cons]) : '', status: 'NOT VALIDATED', msg: '' });
     }
@@ -162,6 +186,8 @@ export function validateOpeningFG(open, period) {
   open.rows.forEach((r, i) => {
     let sev = 0, msg = '';
     const prod = utxt(r.prod), qty = num(r.qty), rm = num(r.rm), v622 = num(r.a622), v627 = num(r.a627), tot = num(r.tot);
+    const issue = openingIssue(r, period);
+    if (issue) { sev = 2; msg += issue + '; '; }
     if (s5t(r.period) !== period) { sev = 2; msg += `Period <> ${period}; `; }
     if (!prod) { sev = 2; msg += 'Product Code blank; '; }
     if (!s5t(r.pc)) { sev = 2; msg += 'PC No. blank; '; }
@@ -226,6 +252,11 @@ export function runFIFO(ctx) {
   const openStatus = utxt(opening && opening.status);
   if (!openStatus.startsWith('VALIDATED')) throw new Error(`Opening FG đang ở trạng thái '${openStatus || 'NOT LOADED'}'. Chạy VALIDATE OPENING FG (không còn BLOCK) trước.`);
   if (opening.rows.length && s5t(opening.rows[0].period) !== period) throw new Error(`Kỳ của Opening FG khác kỳ ${period}.`);
+  // Recheck previously validated snapshots without changing their validation timestamp.
+  for (const row of opening.rows) {
+    const issue = openingIssue(row, period);
+    if (issue) throw new Error('Opening FG ' + row.pc + ': ' + issue);
+  }
   if (utxt(ctx.step4.current) !== 'CURRENT') throw new Error('Kết quả STEP 4 không CURRENT. Chạy lại STEP 4 trước.');
   if (!utxt(ctx.step4.overall).startsWith('PASS')) throw new Error(`STEP 4 tổng thể chưa PASS (${ctx.step4.overall}).`);
   const mode = utxt(ctx.mode) === 'STRICT_DATE' ? 'STRICT_DATE' : 'MONTHLY';

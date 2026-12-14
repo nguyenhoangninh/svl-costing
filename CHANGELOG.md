@@ -3,6 +3,11 @@
 Mỗi bản phát hành có một mục ở đầu tệp này (mới nhất trên cùng). Từ v1.17.0, phiên bản chỉ khai báo một nơi: `package.json`;
 `npm version <x.y.z> --no-git-tag-version` cập nhật `package.json` và tự ghi số phiên bản vào `src/config.js` và `sw.js` (tools/sync-version.mjs).
 
+> **v1.18.1 (14/12/2026)** – Kiểm soát tồn đầu kỳ FG
+> - F01 và F04. Đọc số Việt/Anh, báo ô sai hoặc mơ hồ, giữ dòng thiếu mã để kiểm tra.
+> - F02, F03 và F05. Kiểm tra giới hạn dự phòng VND và kỳ nguồn khi xác nhận và trước FIFO.
+> - Với số dạng text đã chuyển đổi ở bản cũ, cần đối chiếu lại file gốc và nhập lại nếu sai.
+
 > **v1.18.0 (14/12/2026):** **Audit v1.15.3 – đợt C.**
 > - **PRF-01 – tải / lưu kỳ nhanh hơn.** Các phần dữ liệu (chunk) của một kỳ được đọc và ghi song song, tối đa 6 phần cùng lúc, thay vì lần lượt từng phần; con trỏ kỳ vẫn chỉ ghi sau khi mọi phần đã lên. Thông báo tải ghi tiến độ "(đã tải / tổng)".
 > - **PRF-03 – không tải từ điển tiếng Anh khi dùng tiếng Việt.** `src/i18n-en.js` (~300 KB) chỉ tải khi bấm EN (hoặc mở app ở chế độ EN).
