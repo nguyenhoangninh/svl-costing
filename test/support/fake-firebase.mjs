@@ -22,6 +22,7 @@ function fakeMain() {
     log: [], // every write / failure, in order
     fail: {}, // op → { count, msg, code }
     dropReplyAfterCommit: 0, // next N transactions commit but reject
+    blindAfterDrop: 0, // with a dropped reply, also fail the next getDoc
     uid: 'uid-admin', email: 'admin.test@example.com', signedIn: true, listeners: [], seq: 0,
     snapListeners: [], // onSnapshot subscriptions: { target, next, error, last }
   };
@@ -56,7 +57,11 @@ function fakeMain() {
     const out = await fn(t);
     writes.forEach(apply);
     S.log.push({ op: 'commit', writes: writes.length });
-    if (S.dropReplyAfterCommit > 0) { S.dropReplyAfterCommit--; const e = new Error('reply lost after commit'); e.code = 'unavailable'; throw e; }
+    if (S.dropReplyAfterCommit > 0) {
+      S.dropReplyAfterCommit--;
+      // blindAfterDrop: the device also cannot read right after the lost reply (offline), so it cannot see that it landed
+      if (S.blindAfterDrop > 0) { S.blindAfterDrop--; S.fail.getDoc = { count: 1, msg: 'injected: offline after commit', code: 'unavailable' }; }
+      const e = new Error('reply lost after commit'); e.code = 'unavailable'; throw e; }
     return out;
   };
   const isDirectChild = (path, base) => path.startsWith(base + '/') && path.slice(base.length + 1).split('/').length === 1;

@@ -180,6 +180,21 @@ await page.selectOption('#period-sel', P9);
 await sleep(4000);
 ok('ENH-07 back on 2026-09: pending data uploads and the pill clears', !(await syncPill()).includes('chờ đồng bộ') && (await docVal(`svl_costing_periods/${P9}`)) !== null);
 
+// ---- SYN-01 (v1.17.0): an ordinary save whose reply is lost is not a conflict with this device's own write ----
+{
+  const editGl = async (d) => { await gotoTab('#gl'); await page.waitForSelector('input[name=gl627]'); await page.fill('input[name=gl627]', String(+gl.replace(/\./g, '').replace(',', '.') + d)); await page.click('#f-gl button[type=submit]'); };
+  await waitSynced();
+  const rev0 = (await docVal(`svl_costing_periods/${P9}`)).rev;
+  await F(() => { window.__fake.dropReplyAfterCommit = 1; });
+  await editGl(5); await sleep(5000);
+  const rev1 = (await docVal(`svl_costing_periods/${P9}`)).rev;
+  ok('SYN-01 lost reply on a normal save: confirmed from the cloud, no conflict, one revision', !/xung đột|conflict/i.test(await syncPill()) && rev1 === rev0 + 1, `pill: ${await syncPill()} · rev ${rev0} → ${rev1}`);
+  await F(() => { window.__fake.dropReplyAfterCommit = 1; window.__fake.blindAfterDrop = 1; });
+  await editGl(6); await sleep(9000);
+  const rev2 = (await docVal(`svl_costing_periods/${P9}`)).rev;
+  ok('SYN-01 lost reply + offline check: the retry recognises its own landed revision (no conflict)', !/xung đột|conflict/i.test(await syncPill()) && rev2 === rev1 + 1, `pill: ${await syncPill()} · rev ${rev1} → ${rev2}`);
+}
+
 // ---- ENH-08: events of a signed-in actor are not uploaded under another account ----
 await setFail('setDoc', 100, 'injected: audit upload down');
 await gotoTab('#gl'); await page.waitForSelector('input[name=gl627]');

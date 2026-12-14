@@ -5,10 +5,15 @@
 import { chromium } from 'playwright';
 import { installFakeFirebase } from './support/fake-firebase.mjs';
 import path from 'node:path';
+import fs from 'node:fs';
+import { writeAbnormalErp, synthStep1 } from './support/synth-step1.mjs';
 
+// v1.17.0 (audit TST-01): without the company workbook (CI) it runs on synthetic reports with abnormal unit costs.
 const [, , base = 'http://127.0.0.1:8765/', erpDir = '../fixtures/erp', wbPath = '../costing.xlsm'] = process.argv;
-const files = ['MI-M-T-202608.xlsx', 'MI-M-S-202608.xlsx', 'MI-M-O-202608.xlsx'].map((f) => path.join(erpDir, f));
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+const legacy = fs.existsSync(wbPath) && fs.existsSync(erpDir);
+const files = legacy ? ['MI-M-T-202608.xlsx', 'MI-M-S-202608.xlsx', 'MI-M-O-202608.xlsx'].map((f) => path.join(erpDir, f)) : writeAbnormalErp();
+const root = legacy ? base : base + (base.includes('?') ? '&' : '?') + 'sandbox=1';
+const browser = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? { executablePath: '/opt/pw-browsers/chromium' } : {});
 // serviceWorkers: 'block' — the app's service worker would answer the SDK imports from its cache and bypass the stand-in
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 context.on('dialog', (d) => d.accept());
@@ -22,12 +27,13 @@ async function openPage() {
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('ERR_TUNNEL') && !m.text().includes('Failed to load resource')) errors.push('console: ' + m.text()); });
-  await installFakeFirebase(page);
+  if (legacy) await installFakeFirebase(page);
   return page;
 }
 
 /** Sign in (the fake is signed in), load the workbook and the MI-M reports, open STEP 1. */
 async function loadAll(page) {
+  if (!legacy) return synthStep1(page, { root, files });
   await page.goto(base + '#settings');
   await page.waitForFunction(() => document.querySelector('#account')?.textContent?.includes('admin.test'), null, { timeout: 30000 });
   await page.waitForSelector('#f-xlsm', { state: 'attached' });

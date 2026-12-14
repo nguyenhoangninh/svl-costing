@@ -92,6 +92,12 @@ function startPeriodWatch(period) {
     if (period !== S.period) return;
     const localRev = Number((await store.localGet(lk(period, 'cloudRev'))) || 0);
     if (rev <= localRev) return;
+    // v1.17.0 (audit SYN-01): our own commit whose reply was lost – adopt it instead of raising a conflict
+    if (rev === localRev + 1 && store.claimOwnLandedCommit(period, meta)) {
+      await store.localSet(lk(period, 'cloudRev'), rev); await store.localSet(lk(period, 'cloudAt'), meta.updatedAt);
+      if (S.sync === 'error' || S.sync === 'conflict') { S.sync = 'pending'; S.syncMsg = ''; renderSync(); scheduleCloud(); }
+      return;
+    }
     const alertKey = period + ':' + rev;
     if (S.remoteConflict && S.remoteConflict.key === alertKey) return;
     S.remoteConflict = { key: alertKey, rev, updatedBy: meta.updatedBy, closed: !!(meta.summary && meta.summary.closed) };
