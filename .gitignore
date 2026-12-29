@@ -6,3 +6,11 @@ node_modules/
 !icon*.png
 .DS_Store
 !icons/*.png
+.firebase/
+.env
+.env.*
+*firebase-adminsdk*.json
+*service-account*.json
+*serviceAccount*.json
+*.pem
+*.key
