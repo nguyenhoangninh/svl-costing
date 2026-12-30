@@ -12,7 +12,7 @@ jobs:
   test_and_deploy:
     runs-on: ubuntu-latest
     env:
-      FIREBASE_DEPLOY_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SVL_COSTING }}
+      FIREBASE_DEPLOY_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SVL_COSTING || secrets.FIREBASE_SA_JSON }}
     steps:
       - uses: actions/checkout@v4
 
@@ -28,7 +28,7 @@ jobs:
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SVL_COSTING }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SVL_COSTING || secrets.FIREBASE_SA_JSON }}
           channelId: live
           projectId: svl-costing
 
