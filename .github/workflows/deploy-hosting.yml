@@ -1,0 +1,38 @@
+name: Deploy Firebase Hosting (Private Repo Free)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test_and_deploy:
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_DEPLOY_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SVL_COSTING || secrets.FIREBASE_SA_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run SVL Costing test suite
+        run: npm test
+
+      - name: Deploy to Firebase Hosting (when secret is configured)
+        if: env.FIREBASE_DEPLOY_KEY != ''
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_SVL_COSTING || secrets.FIREBASE_SA_JSON }}
+          channelId: live
+          projectId: svl-costing
+
+      - name: Skip notice if hosting secret not yet added
+        if: env.FIREBASE_DEPLOY_KEY == ''
+        run: |
+          echo "Tests passed. Add GitHub Secret FIREBASE_SERVICE_ACCOUNT_SVL_COSTING (see SECURITY_HARDENING.md) to enable automatic Firebase Hosting deployment."
